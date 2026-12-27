@@ -1,0 +1,3220 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Nocturne Grid — Musical Automation Puzzle</title>
+  <meta name="claude:search" content="Nocturne Grid is a dark-mode musical puzzle game. Place mirrors, splitters and chimes so a light beam reaches every receiver at once, while a soft pentatonic synth plays. Stone walls block the beam and force detours. Some levels need the lights to arrive in a set order, and some cap how many tiles you may place. Sandbox boards can be saved as shareable level links. Achievement badges and a colour-blind shapes mode are included. Also known as a light-beam puzzle, laser-routing puzzle or obstacle puzzle game." />
+  <link rel="stylesheet" href="tailwind.css" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#0b0d14" />
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png" />
+  <link rel="apple-touch-icon" href="icons/icon-512.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-obsidian: #0b0d14;
+      --surface-glass: rgba(17, 21, 33, 0.72);
+      --border-glass: rgba(148, 163, 184, 0.14);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-obsidian);
+      background-image:
+        radial-gradient(circle at 20% 15%, rgba(56, 189, 248, 0.06), transparent 40%),
+        radial-gradient(circle at 80% 85%, rgba(232, 121, 249, 0.06), transparent 40%);
+      color: #f1f5f9;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow: hidden;
+      height: 100dvh;
+      width: 100vw;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .glass-panel {
+      background: var(--surface-glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-glass);
+    }
+
+    /* Custom sleek range slider for BPM */
+    input[type="range"].bpm-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(148, 163, 184, 0.2);
+      height: 4px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].bpm-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.8);
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+    input[type="range"].bpm-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    canvas {
+      display: block;
+      touch-action: none;
+    }
+
+    .tool-btn {
+      transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tool-btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.65);
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.25), inset 0 0 8px rgba(56, 189, 248, 0.15);
+      color: #e0f2fe;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 16px rgba(251, 191, 36, 0.25); }
+      50% { box-shadow: 0 0 28px rgba(251, 191, 36, 0.55); }
+    }
+    .solved-glow {
+      animation: pulseGlow 2.2s ease-in-out infinite;
+    }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translate(-50%, 12px) scale(0.96); }
+      to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+    .toast-anim {
+      animation: toastIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Solve feedback: screen shake + amber flash */
+    .solve-shake { animation: solveShake 0.5s ease-in-out; }
+    @keyframes solveShake {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-6px, 3px); }
+      40% { transform: translate(6px, -3px); }
+      60% { transform: translate(-4px, 2px); }
+      80% { transform: translate(4px, -2px); }
+    }
+    #flash-overlay {
+      background: radial-gradient(circle at center, rgba(251, 191, 36, 0.35), transparent 70%);
+    }
+    #flash-overlay.flash { animation: flashFade 0.9s ease-out; }
+    @keyframes flashFade { from { opacity: 1; } to { opacity: 0; } }
+
+    /* Shorts recording: 9:16 frame centred on screen */
+    /* Shorts mode covers the page, so the header's height cannot push the frame off screen */
+    body.shorts-mode main {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      padding: 0;
+      background: #05060a;
+    }
+    body.shorts-mode #canvas-wrapper {
+      width: min(100vw, calc(100dvh * 9 / 16));
+      height: min(100dvh, calc(100vw * 16 / 9));
+      margin: 0 auto;
+    }
+    #shop-modal { display: flex; }
+    #shop-modal.hidden { display: none; }
+    #shorts-exit { display: none; }
+    body.shorts-mode #shorts-exit {
+      display: flex;
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      z-index: 50;
+      padding: 6px 10px;
+      border-radius: 12px;
+      background: rgba(17, 21, 33, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: #cbd5e1;
+      font-size: 11px;
+    }
+    body.ui-hidden #shorts-exit { display: none !important; }
+    #watermark {
+      position: absolute;
+      z-index: 5;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      text-align: center;
+      pointer-events: none;
+      border-top: 1px solid rgba(148, 163, 184, 0.25);
+      padding-top: 2px;
+    }
+    #watermark a { pointer-events: auto; text-decoration: underline; }
+    .wm-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.35em;
+      color: #cbd5e1;
+      text-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+    }
+    .wm-sub {
+      margin-top: 3px;
+      font-size: 10px;
+      letter-spacing: 0.3em;
+      color: #64748b;
+    }
+
+    /* Show-controls button: appears only while UI is hidden */
+    #show-ui-btn {
+      display: none;
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 70;
+      width: 44px;
+      height: 44px;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      background: rgba(17, 21, 33, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      color: #cbd5e1;
+      cursor: pointer;
+    }
+    body.ui-hidden #show-ui-btn,
+    body.shorts-mode #show-ui-btn { display: flex; }
+    #show-ui-btn .ui-eye-off { display: none; }
+    body:not(.ui-hidden) #show-ui-btn .ui-eye-off { display: block; }
+    body:not(.ui-hidden) #show-ui-btn .ui-eye { display: none; }
+
+    /* Hide UI: board, solve banner and watermark stay */
+    body.ui-hidden header,
+    body.ui-hidden footer,
+    body.ui-hidden #hint-text { display: none !important; }
+
+    /* Hide scrollbar on horizontal toolbars for narrow mobile screens */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* Update 4: compact header and 44px tap targets on phones */
+    @media (max-width: 640px) {
+      header { gap: 6px !important; padding: 8px 10px !important; }
+      header button, footer button, .tool-btn, #level-select { min-height: 44px; min-width: 44px; }
+      header button, footer button, .tool-btn { padding-top: 10px !important; padding-bottom: 10px !important; }
+      #level-select { padding-top: 10px; padding-bottom: 10px; }
+    }
+    #shapes-btn[aria-pressed="true"] { border-color: rgba(253, 230, 138, 0.7); color: #fde68a; }
+  </style>
+</head>
+<body>
+
+  <!-- Top Header: play controls only. Levels, settings and recording tools live elsewhere. -->
+  <header class="glass-panel z-20 mx-3 mt-3 px-3 sm:px-5 py-2.5 rounded-2xl flex flex-wrap items-center justify-between gap-2 shrink-0">
+    <div class="flex items-center gap-3 min-w-0">
+      <button id="menu-btn" type="button" title="Levels" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/50 text-slate-200 text-xs font-medium transition active:scale-95">Levels</button>
+      <div class="leading-tight min-w-0">
+        <h1 class="text-sm sm:text-base font-semibold tracking-tight text-slate-100">Nocturne Grid</h1>
+        <p id="level-subtitle" class="text-[10px] sm:text-[11px] text-slate-400 truncate max-w-[140px] sm:max-w-[260px]">Level 1 · First Echo</p>
+      </div>
+      <!-- Level dropdown kept for the scripts; the Levels screen replaces it -->
+      <select id="level-select" aria-label="Select Level" class="hidden">
+      </select>
+    </div>
+
+    <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
+      <!-- Play / Pause -->
+      <button id="play-btn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-xs font-medium transition active:scale-95">
+        <svg id="play-icon" class="w-3.5 h-3.5 hidden" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <svg id="pause-icon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        <span id="play-label" class="hidden sm:inline">Playing</span>
+      </button>
+
+      <!-- Undo -->
+      <button id="undo-btn" title="Undo (Z)" class="p-2 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/50 text-slate-200 transition active:scale-95">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"></polyline><path d="M20 20v-7a4 4 0 0 0-4-4H4"></path></svg>
+      </button>
+
+      <!-- Clear Board -->
+      <button id="clear-btn" title="Clear Placed Tiles" class="p-2 rounded-xl bg-slate-800/60 hover:bg-rose-500/20 border border-slate-700/50 hover:border-rose-400/50 text-slate-300 hover:text-rose-200 transition active:scale-95">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>
+      </button>
+
+      <!-- Hint: costs notes, highlights one tile to check (G) -->
+      <button id="hint-btn" title="Hint: 25 notes. Highlights one tile to check (G)" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-xs font-medium transition active:scale-95">Hint · 25</button>
+
+      <!-- AI solver: 5-second countdown, then places the answer (A) -->
+      <button id="solver-btn" title="AI solver: starts after a 5-second countdown (A)" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-medium transition active:scale-95">AI Solve</button>
+
+      <!-- Notes balance: opens the shop -->
+      <button id="notes-pill" title="Your notes. Open the Studio Synth Shop (B)" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400/10 hover:bg-amber-400/20 border border-amber-300/40 text-amber-100 text-xs font-medium transition active:scale-95">✦ <span id="notes-count">100</span> notes</button>
+
+      <!-- Share Loop -->
+      <button id="share-btn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/50 text-fuchsia-200 text-xs font-medium transition active:scale-95">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+        <span class="hidden sm:inline">Share Loop</span>
+      </button>
+
+      <!-- Save as level (Sandbox only) -->
+      <button id="save-level-btn" class="hidden flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-medium transition active:scale-95">Save as level</button>
+
+      <!-- Receiver tool (Sandbox only) and emitter tool (Sandbox only) are in the tool bar below -->
+
+      <!-- Settings -->
+      <button id="settings-btn" type="button" aria-label="Settings" title="Settings" class="p-2 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/50 text-slate-200 transition active:scale-95">⚙</button>
+    </div>
+  </header>
+
+  <!-- Home: level map, continue, today's puzzle, badges. Opens first and from Levels. -->
+  <div id="home-view" class="hidden fixed inset-0 z-40 overflow-y-auto bg-[#0b0d14]/95">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 py-5 flex flex-col gap-6">
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <div class="flex items-center gap-2">
+          <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-400 via-sky-400 to-fuchsia-500 p-[1.5px] shadow-[0_0_12px_rgba(56,189,248,0.4)]">
+            <div class="w-full h-full bg-[#0b0d14] rounded-[6.5px] flex items-center justify-center">
+              <div class="w-2.5 h-2.5 rounded-full bg-sky-300 shadow-[0_0_8px_#38bdf8]"></div>
+            </div>
+          </div>
+          <h2 class="text-base font-semibold tracking-tight text-slate-100">Nocturne Grid</h2>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="home-notes-btn" type="button" class="px-3 py-1.5 rounded-xl bg-amber-400/10 hover:bg-amber-400/20 border border-amber-300/40 text-amber-100 text-xs font-medium transition active:scale-95"><span id="home-notes">100 notes</span></button>
+          <button id="shop-btn" title="Studio Synth Shop (B)" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/50 text-violet-200 text-xs font-medium transition active:scale-95">Shop</button>
+          <button id="daily-btn" title="Today's puzzle (D)" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-medium transition active:scale-95">Daily</button>
+          <button id="home-settings-btn" type="button" aria-label="Settings" class="p-2 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/50 text-slate-200 transition active:scale-95">⚙</button>
+          <button id="home-close-btn" type="button" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-xs font-medium transition active:scale-95">Back to board</button>
+        </div>
+      </div>
+      <div id="home-top" class="grid gap-4 sm:grid-cols-2"></div>
+      <section>
+        <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-2">Badges</p>
+        <div id="badge-row" class="flex items-center gap-2 flex-wrap" aria-label="Badges"></div>
+      </section>
+      <div id="home-chapters" class="flex flex-col gap-6"></div>
+      <div id="home-extras" class="flex flex-col gap-6"></div>
+    </div>
+  </div>
+
+  <!-- Settings popover: tuning, recording tools and reset -->
+  <div id="settings-panel" class="hidden fixed right-3 top-20 z-50 glass-panel rounded-2xl p-4 w-72 text-slate-200 flex flex-col gap-4" role="dialog" aria-label="Settings">
+    <div>
+      <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-2">Sound</p>
+      <div class="flex items-center gap-2 bg-slate-900/50 border border-slate-700/40 rounded-xl px-2.5 py-1.5 mb-2">
+        <span class="text-[10px] uppercase tracking-wider text-slate-400 font-medium">BPM</span>
+        <input id="bpm-slider" type="range" min="80" max="160" value="120" class="bpm-slider flex-1" />
+        <span id="bpm-value" class="text-xs font-mono text-sky-300 w-7 text-right">120</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="volume-slider" type="range" min="0" max="100" value="100" title="Volume" aria-label="Volume" class="bpm-slider flex-1" />
+        <button id="mute-btn" title="Toggle Audio" class="p-2 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/50 text-slate-200 transition active:scale-95">
+          <svg id="sound-on-icon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+          <svg id="sound-off-icon" class="w-3.5 h-3.5 hidden text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
+        </button>
+        <button id="chill-btn" title="Chill mode: longer echo, softer tone" class="tool-btn flex items-center px-2.5 py-1.5 rounded-xl border border-slate-700/50 bg-slate-800/60 text-slate-200 text-xs font-medium">Chill</button>
+      </div>
+    </div>
+    <div>
+      <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-2">Look</p>
+      <button id="shapes-btn" aria-pressed="false" title="Colour-blind shapes: each colour also gets its own shape" class="tool-btn flex items-center px-2.5 py-1.5 rounded-xl border border-slate-700/50 bg-slate-800/60 text-slate-200 text-xs font-medium w-full justify-center">Colour-blind shapes</button>
+    </div>
+    <div>
+      <p class="text-[10px] uppercase tracking-wider text-slate-400 mb-2">Recording</p>
+      <div class="flex items-center gap-2">
+        <button id="shorts-btn" title="Shorts recording: 9:16 frame (V)" class="tool-btn flex items-center px-2.5 py-1.5 rounded-xl border border-slate-700/50 bg-slate-800/60 text-slate-200 text-xs font-medium">9:16 frame</button>
+        <button id="hide-ui-btn" title="Hide controls for a clean recording (H)" class="tool-btn p-2 rounded-xl bg-slate-800/60 border border-slate-700/50 text-slate-200 transition active:scale-95"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg></button>
+      </div>
+    </div>
+    <div class="pt-3 border-t border-slate-700/60 flex items-center justify-between gap-3">
+      <span class="text-[11px] text-slate-500">Saved on this device.</span>
+      <button id="reset-progress-btn" class="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/40 text-rose-200 text-xs font-medium transition active:scale-95">Reset Progress</button>
+    </div>
+  </div>
+
+  <!-- Main Canvas Arena -->
+  <main class="relative flex-1 w-full flex items-center justify-center overflow-hidden px-3 py-2">
+    <button id="shorts-exit" title="Leave shorts recording mode (V)">Exit 9:16</button>
+    <!-- Show controls again after Hide UI (H) -->
+    <button id="show-ui-btn" title="Show controls (H)" aria-label="Show or hide controls">
+      <svg class="ui-eye" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+      <svg class="ui-eye-off" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+    </button>
+    <div id="canvas-wrapper" class="relative w-full h-full flex items-center justify-center">
+      <canvas id="grid-canvas" class="rounded-2xl"></canvas>
+
+      <!-- Solve flash -->
+      <div id="flash-overlay" class="pointer-events-none absolute inset-0 rounded-2xl opacity-0"></div>
+
+      <!-- Hint line: level tip, receivers lit, challenge target -->
+      <div id="hint-text" class="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 max-w-[92%] text-center text-[11px] leading-snug text-slate-400"></div>
+
+      <!-- Watermark: footer strip inside the board rectangle, positioned by resizeCanvas. Stays in recordings. -->
+      <div id="watermark"></div>
+
+      <!-- Floating Solved Banner (Non-blocking so players can keep listening) -->
+      <div id="solved-banner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 glass-panel solved-glow border-amber-400/50 rounded-2xl px-4 py-2 flex items-center gap-3 z-10">
+        <div class="w-2.5 h-2.5 rounded-full bg-amber-300 shadow-[0_0_10px_#fbbf24]"></div>
+        <span id="solved-text" class="text-xs sm:text-sm font-medium text-amber-100">Harmony Restored!</span>
+        <button id="next-level-btn" class="px-3 py-1 rounded-xl bg-amber-400/20 hover:bg-amber-400/35 border border-amber-300/60 text-amber-100 text-xs font-semibold transition active:scale-95">
+          Next Level →
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Bottom Frosted-Glass Palette Toolbar -->
+  <footer class="glass-panel z-20 mx-3 mb-3 px-3 sm:px-4 py-2 rounded-2xl flex items-center justify-between gap-2 shrink-0">
+    <!-- Placeable Tools -->
+    <div class="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5">
+      <button data-tool="mirror_slash" class="tool-btn active flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-700/60 bg-slate-900/50 text-slate-300 text-xs font-medium whitespace-nowrap">
+        <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="5" y1="19" x2="19" y2="5"></line></svg>
+        <span>Mirror /</span>
+      </button>
+
+      <button data-tool="mirror_backslash" class="tool-btn flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-700/60 bg-slate-900/50 text-slate-300 text-xs font-medium whitespace-nowrap">
+        <svg class="w-4 h-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="5" y1="5" x2="19" y2="19"></line></svg>
+        <span>Mirror \</span>
+      </button>
+
+      <button data-tool="splitter" class="tool-btn flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-700/60 bg-slate-900/50 text-slate-300 text-xs font-medium whitespace-nowrap">
+        <svg class="w-4 h-4 text-fuchsia-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="4" x2="12" y2="20"></line><line x1="4" y1="12" x2="20" y2="12"></line><circle cx="12" cy="12" r="2.5" fill="currentColor"></circle></svg>
+        <span>Splitter +</span>
+      </button>
+
+      <button data-tool="chime" class="tool-btn flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-700/60 bg-slate-900/50 text-slate-300 text-xs font-medium whitespace-nowrap">
+        <svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 3 21 12 12 21 3 12 12 3"></polygon><circle cx="12" cy="12" r="2" fill="currentColor"></circle></svg>
+        <span>Chime</span>
+      </button>
+
+      <!-- Emitter tool (visible/enabled in Sandbox Mode) -->
+      <button id="emitter-tool-btn" data-tool="emitter" class="tool-btn hidden flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-700/60 bg-slate-900/50 text-slate-300 text-xs font-medium whitespace-nowrap">
+        <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"></circle><path d="M12 8l4 4-4 4"></path></svg>
+        <span>Emitter</span>
+      </button>
+
+      <!-- Receiver tool (visible/enabled in Sandbox Mode) -->
+      <button id="receiver-tool-btn" data-tool="receiver" class="tool-btn hidden flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-700/60 bg-slate-900/50 text-slate-300 text-xs font-medium whitespace-nowrap">
+        <svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg>
+        <span>Receiver</span>
+      </button>
+
+      <div class="h-6 w-[1px] bg-slate-700/50 mx-0.5"></div>
+
+      <button data-tool="eraser" class="tool-btn flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-700/60 bg-slate-900/50 text-slate-300 text-xs font-medium whitespace-nowrap">
+        <svg class="w-4 h-4 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21.2 7.8c.8.8.8 2 0 2.8L11.8 20"></path></svg>
+        <span>Erase</span>
+      </button>
+    </div>
+
+    <!-- Subtle Status Hint -->
+    <div class="hidden lg:flex items-center gap-2 text-[11px] text-slate-400 shrink-0">
+      <span>Click tile to rotate</span>
+      <span class="text-slate-600">·</span>
+      <span>Right-click to remove</span>
+    </div>
+  </footer>
+
+  <!-- Toast Notification -->
+  <!-- Studio Synth Shop -->
+  <div id="shop-modal" class="hidden fixed inset-0 flex items-center justify-center bg-black/60 px-4" style="z-index:70" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+    <div class="glass-panel rounded-2xl p-5 w-full max-w-md text-slate-100">
+      <div class="flex items-center justify-between mb-1">
+        <h2 id="shop-title" class="text-base font-semibold">Studio Synth Shop</h2>
+        <button id="shop-close" aria-label="Close shop" class="text-slate-400 hover:text-slate-100 text-xl leading-none px-2">×</button>
+      </div>
+      <p class="text-xs text-slate-400 mb-4">Balance: <span id="shop-balance" class="text-amber-200 font-semibold">100</span> notes</p>
+      <div id="shop-list" class="flex flex-col gap-2"></div>
+      <p class="mt-5 text-[11px] text-slate-500">Saved on this device.</p>
+    </div>
+  </div>
+
+  <!-- Level editor: opened from Sandbox with "Save as level" -->
+  <div id="level-editor" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4">
+    <div class="glass-panel rounded-2xl p-5 w-full max-w-md text-slate-200">
+      <h2 class="text-sm font-semibold mb-3">Save as level</h2>
+      <label class="block text-xs text-slate-400 mb-1" for="le-name">Name</label>
+      <input id="le-name" maxlength="60" placeholder="My puzzle" class="w-full mb-3 bg-slate-900/70 border border-slate-700/60 rounded-xl px-3 py-2 text-sm outline-none focus:border-sky-400/70" />
+      <label class="block text-xs text-slate-400 mb-1" for="le-par">Par (tiles to solve it)</label>
+      <input id="le-par" type="number" min="1" max="20" value="2" class="w-full mb-3 bg-slate-900/70 border border-slate-700/60 rounded-xl px-3 py-2 text-sm outline-none focus:border-sky-400/70" />
+      <label class="block text-xs text-slate-400 mb-1" for="le-max">Tile limit (optional, leave blank for none)</label>
+      <input id="le-max" type="number" min="1" max="50" class="w-full mb-3 bg-slate-900/70 border border-slate-700/60 rounded-xl px-3 py-2 text-sm outline-none focus:border-sky-400/70" />
+      <div class="flex gap-2 mb-3">
+        <button id="le-create" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-medium transition active:scale-95">Create link</button>
+        <button id="le-close" class="px-3 py-1.5 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/50 text-slate-200 text-xs font-medium transition active:scale-95">Close</button>
+      </div>
+      <input id="le-link" readonly placeholder="Your link appears here" class="w-full mb-2 bg-slate-900/70 border border-slate-700/60 rounded-xl px-3 py-2 text-xs text-slate-300 outline-none" />
+      <button id="le-copy" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-xs font-medium transition active:scale-95">Copy link</button>
+      <p id="le-error" class="text-xs text-rose-300 min-h-[1rem] mt-2"></p>
+    </div>
+  </div>
+
+  <div id="toast"class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 glass-panel border-sky-400/40 text-sky-100 text-xs font-medium px-4 py-2 rounded-full z-50 pointer-events-none shadow-lg">
+    Loop URL copied to clipboard!
+  </div>
+
+  <script>
+    /**
+     * NOCTURNE GRID
+     * A minimalist dark-mode musical automation puzzle game.
+     */
+
+    // =========================================================================
+    // 1. PROCEDURAL WEB AUDIO API SYNTHESIZER (C Minor Pentatonic + Soft Delay)
+    // =========================================================================
+    class NocturneSynth {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.volume = 1;       // 0..1, set from the volume slider
+        this.chill = false;    // longer, softer echo
+        this.delayFilter = null;
+        this.masterGain = null;
+        this.delayNode = null;
+        this.feedbackGain = null;
+        this.voice = 'chime';  // equipped instrument: chime | lofi | musicbox
+
+        // C Minor Pentatonic Scale (soothing, ambient lo-fi frequencies)
+        this.scale = [
+          261.63, // C4
+          311.13, // D#4
+          349.23, // F4
+          392.00, // G4
+          466.16, // A#4
+          523.25, // C5
+          622.25, // D#5
+          698.46, // F5
+          783.99, // G5
+          932.33  // A#5
+        ];
+      }
+
+      init() {
+        if (this.ctx) {
+          if (this.ctx.state === 'suspended') this.ctx.resume();
+          return;
+        }
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+
+        // Master output bus
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : this.level();
+
+        // Soft lowpass filter for warm lo-fi tone
+        const masterFilter = this.ctx.createBiquadFilter();
+        masterFilter.type = 'lowpass';
+        masterFilter.frequency.value = 3200;
+
+        // Stereo-like ambient delay/echo
+        this.delayNode = this.ctx.createDelay(1.0);
+        this.delayNode.delayTime.value = 0.375; // Dotted eighth feel at 120bpm
+
+        this.feedbackGain = this.ctx.createGain();
+        this.feedbackGain.gain.value = this.chill ? 0.5 : 0.32;
+
+        const delayFilter = this.ctx.createBiquadFilter();
+        delayFilter.type = 'lowpass';
+        delayFilter.frequency.value = this.chill ? 900 : 1800;
+        this.delayFilter = delayFilter;
+
+        // Routing: Dry + Wet Delay Loop -> Master Filter -> Master Gain -> Destination
+        this.masterGain.connect(this.ctx.destination);
+        masterFilter.connect(this.masterGain);
+
+        this.delayNode.connect(delayFilter);
+        delayFilter.connect(this.feedbackGain);
+        this.feedbackGain.connect(this.delayNode);
+        delayFilter.connect(masterFilter);
+
+        this.dryBus = masterFilter;
+        this.wetBus = this.delayNode;
+      }
+
+      setMuted(muted) {
+        this.muted = muted;
+        if (this.masterGain && this.ctx) {
+          this.masterGain.gain.setTargetAtTime(muted ? 0 : this.level(), this.ctx.currentTime, 0.03);
+        }
+      }
+
+      level() {
+        return 0.42 * this.volume;
+      }
+
+      setVolume(v) {
+        this.volume = v;
+        if (this.masterGain && this.ctx && !this.muted) {
+          this.masterGain.gain.setTargetAtTime(this.level(), this.ctx.currentTime, 0.03);
+        }
+      }
+
+      setChill(on) {
+        this.chill = on;
+        if (this.feedbackGain && this.ctx) {
+          this.feedbackGain.gain.setTargetAtTime(on ? 0.5 : 0.32, this.ctx.currentTime, 0.2);
+          this.delayFilter.frequency.setTargetAtTime(on ? 900 : 1800, this.ctx.currentTime, 0.2);
+        }
+      }
+
+      setBpm(bpm) {
+        if (this.delayNode && this.ctx) {
+          const beatSec = 60 / bpm;
+          this.delayNode.delayTime.setTargetAtTime(beatSec * 0.75, this.ctx.currentTime, 0.1);
+        }
+      }
+
+      /**
+       * Plays a warm pentatonic note.
+       * @param {number} noteIndex - Index into the C Minor pentatonic scale
+       * @param {string} timbre - 'receiver' | 'chime' | 'bounce' | 'solve'
+       */
+      playNote(noteIndex, timbre = 'chime', voice = this.voice) {
+        if (!this.ctx || this.muted || this.ctx.state === 'suspended') return;
+        if (voice !== 'chime' && (timbre === 'chime' || timbre === 'receiver')) return this.playVoice(noteIndex, timbre, voice);
+        const now = this.ctx.currentTime;
+        const freq = this.scale[Math.abs(noteIndex) % this.scale.length];
+
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const noteGain = this.ctx.createGain();
+
+        if (timbre === 'receiver') {
+          osc1.type = 'sine';
+          osc2.type = 'triangle';
+          osc1.frequency.setValueAtTime(freq, now);
+          osc2.frequency.setValueAtTime(freq * 2, now); // Shimmering octave
+          noteGain.gain.setValueAtTime(0.001, now);
+          noteGain.gain.exponentialRampToValueAtTime(0.28, now + 0.025);
+          noteGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.35);
+        } else if (timbre === 'bounce') {
+          osc1.type = 'sine';
+          osc2.type = 'sine';
+          osc1.frequency.setValueAtTime(freq * 0.5, now);
+          osc2.frequency.setValueAtTime(freq, now);
+          noteGain.gain.setValueAtTime(0.001, now);
+          noteGain.gain.exponentialRampToValueAtTime(0.09, now + 0.01);
+          noteGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+        } else if (timbre === 'solve') {
+          osc1.type = 'triangle';
+          osc2.type = 'sine';
+          osc1.frequency.setValueAtTime(freq, now);
+          osc2.frequency.setValueAtTime(freq * 1.5, now);
+          noteGain.gain.setValueAtTime(0.001, now);
+          noteGain.gain.exponentialRampToValueAtTime(0.2, now + 0.06);
+          noteGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.8);
+        } else {
+          // Chime block
+          osc1.type = 'triangle';
+          osc2.type = 'sine';
+          osc1.frequency.setValueAtTime(freq, now);
+          osc2.frequency.setValueAtTime(freq, now);
+          noteGain.gain.setValueAtTime(0.001, now);
+          noteGain.gain.exponentialRampToValueAtTime(0.18, now + 0.02);
+          noteGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.85);
+        }
+
+        const osc2Gain = this.ctx.createGain();
+        osc2Gain.gain.value = timbre === 'receiver' ? 0.22 : 0.35;
+
+        osc1.connect(noteGain);
+        osc2.connect(osc2Gain);
+        osc2Gain.connect(noteGain);
+
+        noteGain.connect(this.dryBus);
+        noteGain.connect(this.wetBus);
+
+        osc1.start(now);
+        osc2.start(now);
+        const stopTime = now + (timbre === 'solve' ? 1.9 : 1.45);
+        osc1.stop(stopTime);
+        osc2.stop(stopTime);
+      }
+
+      // Alternate instruments for chime and receiver notes (Lo-fi Piano, Music Box)
+      playVoice(noteIndex, timbre, voice) {
+        const now = this.ctx.currentTime;
+        const freq = this.scale[Math.abs(noteIndex) % this.scale.length];
+        const lofi = voice === 'lofi';
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const noteGain = this.ctx.createGain();
+        const partialGain = this.ctx.createGain();
+        osc1.type = lofi ? 'triangle' : 'sine';
+        osc2.type = 'sine';
+        osc1.frequency.setValueAtTime(freq, now);
+        osc2.frequency.setValueAtTime(lofi ? freq * 2 : freq * 4, now); // music box: bright upper partial
+        if (lofi) osc2.detune.setValueAtTime(-9, now); // slightly out of tune, like a worn record
+        partialGain.gain.value = lofi ? 0.16 : 0.12;
+        const peak = timbre === 'receiver' ? 0.26 : 0.2;
+        const attack = lofi ? 0.012 : 0.004;
+        const length = lofi ? 1.7 : 1.1;
+        noteGain.gain.setValueAtTime(0.001, now);
+        noteGain.gain.exponentialRampToValueAtTime(peak, now + attack);
+        noteGain.gain.exponentialRampToValueAtTime(0.0008, now + length);
+        osc1.connect(noteGain);
+        osc2.connect(partialGain);
+        partialGain.connect(noteGain);
+        noteGain.connect(this.dryBus);
+        noteGain.connect(this.wetBus);
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + length + 0.05);
+        osc2.stop(now + length + 0.05);
+      }
+
+      // Short phrase in a given voice, without equipping it (shop preview)
+      previewVoice(voice) {
+        if (!this.ctx || this.muted) return;
+        [0, 2, 4].forEach((n, i) => setTimeout(() => this.playNote(n, 'chime', voice), i * 220));
+      }
+
+      playSolveChord() {
+        const chord = [0, 2, 3, 5]; // C4, F4, G4, C5
+        chord.forEach((n, idx) => {
+          setTimeout(() => this.playNote(n, 'solve'), idx * 90);
+        });
+      }
+    }
+
+    const synth = new NocturneSynth();
+
+    // =========================================================================
+    // 2. DIRECTIONS, COLORS & LEVELS
+    // =========================================================================
+    // Directions: 0 = UP, 1 = RIGHT, 2 = DOWN, 3 = LEFT
+    const DIRS = [
+      { dx: 0, dy: -1, name: 'up' },
+      { dx: 1, dy: 0, name: 'right' },
+      { dx: 0, dy: 1, name: 'down' },
+      { dx: -1, dy: 0, name: 'left' }
+    ];
+
+    const PULSE_COLORS = {
+      cyan: '#38bdf8',
+      amber: '#fbbf24',
+      magenta: '#e879f9',
+      emerald: '#34d399'
+    };
+
+    const GRID_SIZE = 10;
+    const WATERMARK_FOOTER = 46; // px under the board for the watermark
+    const CHAPTER_SIZE = 10;
+
+    // Chapter 1 (hand-made, 10 levels) + Sandbox. Chapters 2+ are generated and inserted before Sandbox at startup.
+    const LEVELS = [
+      {
+        name: 'Tutorial · First Mirror',
+        isSandbox: false,
+        par: 1,
+        hint: 'Tap an empty cell to place a mirror, then aim the beam at the receiver.',
+        fixed: [
+          { x: 1, y: 5, type: 'emitter', dir: 1, color: 'cyan' },
+          { x: 6, y: 1, type: 'receiver', note: 0 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Tutorial · Splitters',
+        isSandbox: false,
+        tutorial: true,
+        par: 1,
+        hint: 'A splitter sends the beam both ways at right angles. Put one where the two halves can reach both receivers.',
+        fixed: [
+          { x: 9, y: 6, type: 'emitter', dir: 3, color: 'cyan' },
+          { x: 5, y: 2, type: 'receiver', note: 2 },
+          { x: 5, y: 7, type: 'receiver', note: 6 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 1 · First Echo',
+        isSandbox: false,
+        par: 1,
+        hint: 'A splitter sends the beam both ways. Can you light both receivers?',
+        fixed: [
+          { x: 1, y: 5, type: 'emitter', dir: 1, color: 'cyan' },
+          { x: 6, y: 1, type: 'receiver', note: 5 },
+          { x: 6, y: 8, type: 'receiver', note: 2 }
+        ],
+        starter: [
+          { x: 4, y: 5, type: 'chime' }
+        ]
+      },
+      {
+        name: 'Level 2 · Split Harmony',
+        isSandbox: false,
+        par: 3,
+        hint: 'Three receivers and three bounces. Think in mirrors.',
+        fixed: [
+          { x: 1, y: 4, type: 'emitter', dir: 1, color: 'amber' },
+          { x: 5, y: 1, type: 'receiver', note: 6 },
+          { x: 5, y: 8, type: 'receiver', note: 0 },
+          { x: 8, y: 4, type: 'receiver', note: 3 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 3 · Dual Pulse',
+        isSandbox: false,
+        par: 3,
+        hint: 'Two emitters, two directions. Every light has to be on at once.',
+        fixed: [
+          { x: 0, y: 2, type: 'emitter', dir: 1, color: 'cyan' },
+          { x: 9, y: 7, type: 'emitter', dir: 3, color: 'magenta' },
+          { x: 4, y: 1, type: 'receiver', note: 7 },
+          { x: 5, y: 8, type: 'receiver', note: 1 },
+          { x: 2, y: 7, type: 'receiver', note: 4 },
+          { x: 7, y: 2, type: 'receiver', note: 2 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 4 · Cascade',
+        isSandbox: false,
+        par: 4,
+        hint: 'Five receivers, one emitter. Work outward from the source.',
+        fixed: [
+          { x: 4, y: 0, type: 'emitter', dir: 2, color: 'emerald' },
+          { x: 1, y: 3, type: 'receiver', note: 0 },
+          { x: 8, y: 3, type: 'receiver', note: 3 },
+          { x: 1, y: 6, type: 'receiver', note: 5 },
+          { x: 8, y: 6, type: 'receiver', note: 7 },
+          { x: 4, y: 9, type: 'receiver', note: 2 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 5 · Prism Row',
+        isSandbox: false,
+        par: 1,
+        hint: 'One split can reach two receivers. Find the right spot.',
+        fixed: [
+          { x: 0, y: 5, type: 'emitter', dir: 1, color: 'cyan' },
+          { x: 9, y: 2, type: 'receiver', note: 4 },
+          { x: 9, y: 8, type: 'receiver', note: 1 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 6 · Twin Lanes',
+        isSandbox: false,
+        par: 2,
+        hint: 'Two lanes, one meeting point. Splitters are your friend.',
+        fixed: [
+          { x: 0, y: 1, type: 'emitter', dir: 1, color: 'amber' },
+          { x: 0, y: 8, type: 'emitter', dir: 1, color: 'magenta' },
+          { x: 9, y: 1, type: 'receiver', note: 3 },
+          { x: 9, y: 8, type: 'receiver', note: 6 },
+          { x: 4, y: 4, type: 'receiver', note: 0 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 7 · Hall of Mirrors',
+        isSandbox: false,
+        par: 3,
+        hint: 'Bounce the beam, then split it. Mind the glow timing.',
+        fixed: [
+          { x: 4, y: 9, type: 'emitter', dir: 0, color: 'emerald' },
+          { x: 1, y: 0, type: 'receiver', note: 2 },
+          { x: 8, y: 0, type: 'receiver', note: 5 },
+          { x: 5, y: 4, type: 'receiver', note: 7 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 8 · Forked Path',
+        isSandbox: false,
+        par: 2,
+        hint: 'A split can reach two receivers on different sides.',
+        fixed: [
+          { x: 5, y: 9, type: 'emitter', dir: 0, color: 'amber' },
+          { x: 2, y: 2, type: 'receiver', note: 4 },
+          { x: 8, y: 4, type: 'receiver', note: 6 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 9 · Long Way Round',
+        isSandbox: false,
+        par: 2,
+        hint: 'Bounce the beam twice, then let it climb the far side.',
+        fixed: [
+          { x: 9, y: 1, type: 'emitter', dir: 2, color: 'magenta' },
+          { x: 1, y: 1, type: 'receiver', note: 1 },
+          { x: 6, y: 8, type: 'receiver', note: 5 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 8 · Stone Garden',
+        isSandbox: false,
+        bonus: true,
+        par: 2,
+        hint: 'Stone walls stop light cold. Go around them.',
+        fixed: [
+          { x: 0, y: 9, type: 'emitter', dir: 1, color: 'cyan' },
+          { x: 3, y: 5, type: 'wall' }, { x: 0, y: 2, type: 'wall' }, { x: 5, y: 2, type: 'wall' },
+          { x: 6, y: 9, type: 'wall' }, { x: 1, y: 3, type: 'wall' },
+          { x: 1, y: 9, type: 'receiver', note: 3 },
+          { x: 8, y: 4, type: 'receiver', note: 7 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 9 · Long Shadow',
+        isSandbox: false,
+        bonus: true,
+        par: 2,
+        hint: 'Walls throw shadows. Bend the beam around them to reach every receiver.',
+        fixed: [
+          { x: 9, y: 3, type: 'emitter', dir: 3, color: 'amber' },
+          { x: 1, y: 2, type: 'wall' }, { x: 1, y: 8, type: 'wall' }, { x: 5, y: 5, type: 'wall' }, { x: 9, y: 0, type: 'wall' },
+          { x: 5, y: 3, type: 'receiver', note: 2 },
+          { x: 1, y: 1, type: 'receiver', note: 8 },
+          { x: 2, y: 3, type: 'receiver', note: 5 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 10 · Crossed Wires',
+        isSandbox: false,
+        bonus: true,
+        par: 2,
+        hint: 'A wall sits right above the emitter. Turn the beam away from it, then back.',
+        fixed: [
+          { x: 5, y: 9, type: 'emitter', dir: 0, color: 'magenta' },
+          { x: 9, y: 1, type: 'wall' }, { x: 2, y: 7, type: 'wall' }, { x: 5, y: 5, type: 'wall' }, { x: 0, y: 9, type: 'wall' },
+          { x: 5, y: 7, type: 'receiver', note: 0 },
+          { x: 1, y: 5, type: 'receiver', note: 9 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 11 · Metronome',
+        isSandbox: false,
+        bonus: true,
+        par: 2,
+        hint: 'Numbered receivers must be hit in order: 1, then 2, then 3. All three must be lit together.',
+        fixed: [
+          { x: 9, y: 7, type: 'emitter', dir: 3, color: 'cyan' },
+          { x: 9, y: 1, type: 'wall' }, { x: 3, y: 9, type: 'wall' },
+          { x: 7, y: 3, type: 'receiver', note: 4, order: 1 },
+          { x: 8, y: 3, type: 'receiver', note: 6, order: 2 },
+          { x: 4, y: 6, type: 'receiver', note: 8, order: 3 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 12 · Echo Chamber',
+        isSandbox: false,
+        bonus: true,
+        par: 2,
+        hint: 'Two receivers, four walls. Slip the beam past the walls, then turn it back down the far column.',
+        fixed: [
+          { x: 5, y: 0, type: 'emitter', dir: 2, color: 'amber' },
+          { x: 7, y: 0, type: 'wall' }, { x: 5, y: 8, type: 'wall' }, { x: 8, y: 3, type: 'wall' }, { x: 4, y: 2, type: 'wall' },
+          { x: 0, y: 9, type: 'receiver', note: 1 },
+          { x: 5, y: 3, type: 'receiver', note: 7 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 13 · Tight Budget',
+        isSandbox: false,
+        bonus: true,
+        par: 3,
+        maxTiles: 3,
+        hint: 'You get three tiles and no more. Plan the route before you place the first one.',
+        fixed: [
+          { x: 0, y: 9, type: 'emitter', dir: 1, color: 'cyan' },
+          { x: 9, y: 9, type: 'wall' }, { x: 6, y: 1, type: 'wall' }, { x: 8, y: 4, type: 'wall' }, { x: 8, y: 6, type: 'wall' },
+          { x: 5, y: 9, type: 'receiver', note: 2 },
+          { x: 3, y: 8, type: 'receiver', note: 5 },
+          { x: 9, y: 1, type: 'receiver', note: 7 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Level 14 · Last Light',
+        isSandbox: false,
+        bonus: true,
+        par: 2,
+        maxTiles: 2,
+        hint: 'Two tiles only. The beam must pass one receiver before it bends toward the other.',
+        fixed: [
+          { x: 9, y: 2, type: 'emitter', dir: 3, color: 'amber' },
+          { x: 9, y: 5, type: 'wall' }, { x: 7, y: 4, type: 'wall' }, { x: 5, y: 9, type: 'wall' }, { x: 8, y: 4, type: 'wall' },
+          { x: 3, y: 5, type: 'receiver', note: 3 },
+          { x: 4, y: 4, type: 'receiver', note: 9 }
+        ],
+        starter: []
+      },
+      {
+        name: 'Sandbox · Freeplay',
+        isSandbox: true,
+        fixed: [],
+        starter: [
+          { x: 2, y: 4, type: 'emitter', dir: 1, color: 'cyan' },
+          { x: 5, y: 4, type: 'splitter' },
+          { x: 5, y: 2, type: 'chime' },
+          { x: 5, y: 6, type: 'chime' },
+          { x: 7, y: 4, type: 'receiver', note: 5 }
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // 3. GAME STATE & CANVAS SETUP
+    // =========================================================================
+    const canvas = document.getElementById('grid-canvas');
+    const ctx = canvas.getContext('2d');
+    const wrapper = document.getElementById('canvas-wrapper');
+
+    let currentLevelIdx = 0;
+    let grid = []; // 10x10 array of tile objects or null
+    let pulses = [];
+    let ripples = [];
+    let particles = [];
+
+    let selectedTool = 'mirror_slash';
+    let isPlaying = true;
+    let bpm = 120;
+    let beatTimer = 0;
+    let beatCount = 0;
+    let hitSerial = 0; // numbers each receiver hit, so ordered receivers can be checked
+    let lastTime = performance.now();
+    let solvedState = false;
+    let solveShimmer = 0;
+
+    // Improvements: undo history, move counter, solve timer, pulse cap
+    const MAX_PULSES = 300;   // stops splitters from piling up into lag
+    const undoStack = [];     // snapshots of player-placed tiles
+    let moves = 0;
+    let solveStart = 0;
+
+    // Layout metrics computed on resize
+    let boardX = 0;
+    let boardY = 0;
+    let boardSize = 0;
+    let cellSize = 0;
+    let hoverCell = { x: -1, y: -1 };
+
+    function createEmptyGrid() {
+      grid = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null));
+    }
+
+    function loadLevel(idx, skipResetSolve = false) {
+      dailyLevelName = null; // a daily puzzle stays the daily only until another level loads
+      if (isUnlocked(idx)) rememberLevel(idx);
+      if (!isUnlocked(idx)) {
+        showToast(`Finish Chapter ${LEVELS[idx].chapter - 1} to unlock this one`);
+        return false;
+      }
+      currentLevelIdx = idx;
+      const lvl = LEVELS[idx];
+      createEmptyGrid();
+      pulses = [];
+      ripples = [];
+      particles = [];
+      beatTimer = 0;
+      beatCount = 0;
+      undoStack.length = 0;
+      moves = 0;
+      solveStart = null; // set on the first board change
+      challengeTarget = null;
+      attemptHints = 0;
+      attemptAssisted = false;
+      hintGhost = null;
+      if (!skipResetSolve) {
+        solvedState = false;
+        document.getElementById('solved-banner').classList.add('hidden');
+      }
+
+      document.getElementById('level-select').value = String(idx);
+      updateSubtitle();
+
+      // Toggle Emitter tool visibility for Sandbox
+      document.getElementById('save-level-btn').classList.toggle('hidden', !lvl.isSandbox);
+      const receiverBtn = document.getElementById('receiver-tool-btn');
+      receiverBtn.classList.toggle('hidden', !lvl.isSandbox);
+      if (!lvl.isSandbox && selectedTool === 'receiver') selectTool('mirror_slash');
+      const emitterBtn = document.getElementById('emitter-tool-btn');
+      if (lvl.isSandbox) {
+        emitterBtn.classList.remove('hidden');
+      } else {
+        emitterBtn.classList.add('hidden');
+        if (selectedTool === 'emitter') selectTool('mirror_slash');
+      }
+
+      // Place fixed tiles
+      for (const item of lvl.fixed) {
+        grid[item.y][item.x] = {
+          ...item,
+          fixed: true,
+          litTime: 0,
+          hitCount: 0
+        };
+      }
+
+      // Place starter tiles
+      for (const item of lvl.starter) {
+        grid[item.y][item.x] = {
+          ...item,
+          fixed: false,
+          starter: true,
+          litTime: 0,
+          hitCount: 0
+        };
+      }
+    }
+
+    function resizeCanvas() {
+      const rect = wrapper.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      canvas.style.width = `${rect.width}px`;
+      canvas.style.height = `${rect.height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // The board sits on top of a footer strip that holds the watermark, so the strip is part of the board rectangle
+      const padding = 16;
+      const footer = WATERMARK_FOOTER;
+      boardSize = Math.max(180, Math.min(rect.width - padding * 2, rect.height - padding * 2 - footer, 620));
+      cellSize = boardSize / GRID_SIZE;
+      boardX = (rect.width - boardSize) / 2;
+      boardY = (rect.height - boardSize - footer) / 2;
+      const wm = document.getElementById('watermark');
+      wm.style.left = `${boardX}px`;
+      wm.style.top = `${boardY + boardSize}px`;
+      wm.style.width = `${boardSize}px`;
+      wm.style.height = `${footer}px`;
+      // Hint line goes just under the footer so it never covers the watermark
+      const hint = document.getElementById('hint-text');
+      hint.style.bottom = 'auto';
+      hint.style.top = `${boardY + boardSize + footer + 4}px`;
+      hint.style.width = `${Math.max(boardSize, 240)}px`;
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+
+    // =========================================================================
+    // 4. PULSE SIMULATION & AUDIO TRIGGERING
+    // =========================================================================
+    function spawnPulse(x, y, dir, color = 'cyan') {
+      if (pulses.length >= MAX_PULSES) return;
+      pulses.push({
+        x, y,
+        prevX: x, prevY: y,
+        progress: 0,
+        dir,
+        color,
+        trail: [{ x, y }],
+        life: 0,
+        maxLife: 24 // prevents infinite runaway loops
+      });
+    }
+
+    function addRipple(gx, gy, color, maxRadius = cellSize * 0.95) {
+      ripples.push({
+        x: boardX + (gx + 0.5) * cellSize,
+        y: boardY + (gy + 0.5) * cellSize,
+        radius: cellSize * 0.12,
+        maxRadius,
+        color,
+        alpha: 0.9
+      });
+    }
+
+    function addBurst(gx, gy, color, count = 8) {
+      const cx = boardX + (gx + 0.5) * cellSize;
+      const cy = boardY + (gy + 0.5) * cellSize;
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+        const speed = 40 + Math.random() * 75;
+        particles.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          color,
+          life: 1.0,
+          size: 1.8 + Math.random() * 2
+        });
+      }
+    }
+
+    function emitFromAllEmitters() {
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const tile = grid[y][x];
+          if (tile && tile.type === 'emitter') {
+            tile.litTime = 0.25;
+            spawnPulse(x, y, tile.dir, tile.color || 'cyan');
+            addRipple(x, y, PULSE_COLORS[tile.color || 'cyan'], cellSize * 0.6);
+          }
+        }
+      }
+    }
+
+    function reflectDirection(dir, type) {
+      // dir: 0=UP, 1=RIGHT, 2=DOWN, 3=LEFT
+      if (type === 'mirror_slash') {
+        // '/' reflects UP<->RIGHT (0<->1), DOWN<->LEFT (2<->3)
+        return [1, 0, 3, 2][dir];
+      }
+      if (type === 'mirror_backslash') {
+        // '\' reflects UP<->LEFT (0<->3), DOWN<->RIGHT (2<->1)
+        return [3, 2, 1, 0][dir];
+      }
+      return dir;
+    }
+
+    function handleTileCollision(pulse) {
+      const { x, y, dir } = pulse;
+      if (x < 0 || x >= GRID_SIZE || y < 0 || y >= GRID_SIZE) {
+        return false; // remove pulse
+      }
+
+      const tile = grid[y][x];
+      if (!tile) return true;
+      if (tile.type === 'wall') return false; // walls stop the beam
+
+      const colorHex = PULSE_COLORS[pulse.color] || '#38bdf8';
+
+      if (tile.type === 'mirror_slash' || tile.type === 'mirror_backslash') {
+        pulse.dir = reflectDirection(dir, tile.type);
+        tile.litTime = 0.25;
+        addRipple(x, y, '#38bdf8', cellSize * 0.72);
+        synth.playNote((x + y) % synth.scale.length, 'bounce');
+        return true;
+      }
+
+      if (tile.type === 'splitter') {
+        tile.litTime = 0.35;
+        addRipple(x, y, '#e879f9', cellSize * 0.85);
+        addBurst(x, y, '#e879f9', 6);
+        synth.playNote((x * 2 + y) % synth.scale.length, 'bounce');
+
+        // Spawn two perpendicular pulses
+        const perp1 = (dir + 1) % 4;
+        const perp2 = (dir + 3) % 4;
+        spawnPulse(x, y, perp1, 'magenta');
+        spawnPulse(x, y, perp2, 'cyan');
+        return false; // original pulse split into two
+      }
+
+      if (tile.type === 'chime') {
+        tile.litTime = 0.45;
+        addRipple(x, y, '#fbbf24', cellSize * 0.95);
+        synth.playNote((x + GRID_SIZE - y) % synth.scale.length, 'chime');
+        return true; // passes straight through
+      }
+
+      if (tile.type === 'receiver') {
+        tile.litTime = 1.4; // stays glowing for over a beat
+        tile.lastLitBeat = beatCount;
+        tile.hitSerial = ++hitSerial;
+        addRipple(x, y, '#fbbf24', cellSize * 1.15);
+        addBurst(x, y, '#fbbf24', 10);
+        const noteIdx = typeof tile.note === 'number' ? tile.note : (x + y) % synth.scale.length;
+        synth.playNote(noteIdx, 'receiver');
+        checkLevelSolved();
+        return true; // allow pulse to continue or pass through
+      }
+
+      return true;
+    }
+
+    // Ordered receivers: numbered receivers must have been hit most recently in order 1, 2, 3...
+    function receiversInOrder(receivers) {
+      const ranked = receivers.filter(r => r.order).sort((a, b) => a.order - b.order);
+      for (let i = 1; i < ranked.length; i++) {
+        if (!(ranked[i].hitSerial > ranked[i - 1].hitSerial)) return false;
+      }
+      return true;
+    }
+
+    function checkLevelSolved() {
+      if (LEVELS[currentLevelIdx].isSandbox || solvedState) return;
+      const receivers = [];
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const t = grid[y][x];
+          if (t && t.type === 'receiver') receivers.push(t);
+        }
+      }
+      if (receivers.length > 0 && receivers.every(r => r.litTime > 0.15) && receiversInOrder(receivers)) {
+        solvedState = true;
+        solveShimmer = 1.0;
+        const lvl = LEVELS[currentLevelIdx];
+        const movesUsed = placedCount(); // tiles on the board at solve time, matching par
+        const secs = solveStart === null ? 0 : ((performance.now() - solveStart) / 1000).toFixed(0);
+        const stars = starsFor(lvl, movesUsed);
+        document.getElementById('solved-text').textContent =
+          `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} Harmony Restored! · ${movesUsed} tile${movesUsed === 1 ? '' : 's'} · ${secs}s`;
+        const wasSolved = !!progress[lvl.name];
+        const saved = progress[lvl.name] || {};
+        if (!saved.bestMoves || movesUsed < saved.bestMoves) saved.bestMoves = movesUsed;
+        saved.stars = Math.max(saved.stars || 0, stars);
+
+        // Notes: first clear, no-hint bonus (once per level) and encore for replays. AI-solved clears earn nothing.
+        let earned = 0;
+        const parts = [];
+        if (!attemptAssisted) {
+          if (wasSolved) { earned += REWARDS.encore; parts.push(`Encore +${REWARDS.encore}`); }
+          else { earned += REWARDS.firstClear; parts.push(`First clear +${REWARDS.firstClear}`); }
+          if (attemptHints === 0 && !saved.noHintPaid) {
+            earned += REWARDS.noHint;
+            parts.push(`No-hint +${REWARDS.noHint}`);
+            saved.noHintPaid = true;
+          }
+        }
+        if (!attemptAssisted) {
+          earnBadge('first');
+          if (movesUsed <= lvl.par && stars === 3) earnBadge('pure');
+          if (synth.chill) earnBadge('chill');
+          if (dailyLevelName === lvl.name) earnBadge('daily');
+        }
+        progress[lvl.name] = saved;
+        saveProgress();
+        if (earned > 0) { addNotes(earned); showToast(`+${earned} notes · ${parts.join(' · ')}`); }
+        else if (attemptAssisted) showToast('AI-solved: no notes for this clear');
+        buildLevelSelect();
+        // Finishing the last level of a chapter opens the next one
+        if (!wasSolved && lvl.chapter && chapterLevels(lvl.chapter).every(l => progress[l.name]) && chapterLevels(lvl.chapter + 1).length) {
+          setTimeout(() => showToast(`Chapter ${lvl.chapter + 1} unlocked`), 1600);
+        }
+        triggerSolveFx();
+        synth.playSolveChord();
+        document.getElementById('solved-banner').classList.remove('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 5. UPDATE & RENDER LOOP (60 FPS)
+    // =========================================================================
+    function update(dt) {
+      updateHintGhost();
+      // Decay tile glow
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          if (grid[y][x] && grid[y][x].litTime > 0) {
+            grid[y][x].litTime = Math.max(0, grid[y][x].litTime - dt);
+          }
+        }
+      }
+
+      if (solveShimmer > 0) {
+        solveShimmer = Math.max(0, solveShimmer - dt * 0.7);
+      }
+
+      // Beat clock
+      const beatDuration = 60 / bpm;
+      const stepsPerBeat = 2; // 2 cells traveled per beat
+      const cellMoveSpeed = stepsPerBeat / beatDuration;
+
+      if (isPlaying) {
+        beatTimer += dt;
+        // Fire emitters every 4 beats for a clean rhythmic loop
+        if (beatTimer >= beatDuration * 2) {
+          beatTimer -= beatDuration * 2;
+          beatCount++;
+          emitFromAllEmitters();
+        }
+      }
+
+      // Move pulses
+      const survivingPulses = [];
+      for (const p of pulses) {
+        if (isPlaying) {
+          p.progress += dt * cellMoveSpeed;
+          if (p.progress >= 1) {
+            p.progress -= 1;
+            p.prevX = p.x;
+            p.prevY = p.y;
+            p.x += DIRS[p.dir].dx;
+            p.y += DIRS[p.dir].dy;
+            p.life++;
+
+            // Push trail node
+            p.trail.push({ x: p.x, y: p.y });
+            if (p.trail.length > 5) p.trail.shift();
+
+            if (p.life > p.maxLife || p.x < 0 || p.x >= GRID_SIZE || p.y < 0 || p.y >= GRID_SIZE) {
+              continue;
+            }
+            const alive = handleTileCollision(p);
+            if (!alive) continue;
+          }
+        }
+        survivingPulses.push(p);
+      }
+      pulses = survivingPulses;
+
+      // Update ripples
+      ripples = ripples.filter(r => {
+        r.radius += (r.maxRadius - r.radius) * Math.min(1, dt * 7);
+        r.alpha -= dt * 1.45;
+        return r.alpha > 0.02;
+      });
+
+      // Update particles
+      particles = particles.filter(pt => {
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= 0.94;
+        pt.vy *= 0.94;
+        pt.life -= dt * 2.2;
+        return pt.life > 0.02;
+      });
+    }
+
+    function draw() {
+      const rect = wrapper.getBoundingClientRect();
+      ctx.clearRect(0, 0, rect.width, rect.height);
+
+      // Subtle board backdrop
+      ctx.save();
+      ctx.fillStyle = boardFill;
+      ctx.strokeStyle = solveShimmer > 0
+        ? `rgba(251, 191, 36, ${0.35 + solveShimmer * 0.5})`
+        : 'rgba(148, 163, 184, 0.14)';
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, boardX - 6, boardY - 6, boardSize + 12, boardSize + 12, 18);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Dot-grid & hover highlight
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const cx = boardX + (x + 0.5) * cellSize;
+          const cy = boardY + (y + 0.5) * cellSize;
+
+          // Subtle hover cell highlight
+          if (x === hoverCell.x && y === hoverCell.y) {
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+            roundRect(ctx, boardX + x * cellSize + 3, boardY + y * cellSize + 3, cellSize - 6, cellSize - 6, 8);
+            ctx.fill();
+          }
+
+          // Dot at cell center
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Ghost preview of the tool under the cursor
+      if (hoverCell.x >= 0 && !grid[hoverCell.y][hoverCell.x] && selectedTool !== 'eraser') {
+        ctx.save();
+        ctx.globalAlpha = 0.3;
+        drawTile(hoverCell.x, hoverCell.y, createTileFromTool(selectedTool));
+        ctx.restore();
+      }
+
+      // Draw ripples behind tiles
+      for (const r of ripples) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = r.color;
+        ctx.globalAlpha = Math.max(0, r.alpha);
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw pulse trails & glowing orbs
+      for (const p of pulses) {
+        const interpX = p.prevX + (p.x - p.prevX) * p.progress;
+        const interpY = p.prevY + (p.y - p.prevY) * p.progress;
+        const px = boardX + (interpX + 0.5) * cellSize;
+        const py = boardY + (interpY + 0.5) * cellSize;
+        const colorHex = PULSE_COLORS[p.color] || '#38bdf8';
+
+        // Fading tail
+        if (p.trail.length > 0) {
+          ctx.save();
+          ctx.beginPath();
+          const start = p.trail[0];
+          ctx.moveTo(boardX + (start.x + 0.5) * cellSize, boardY + (start.y + 0.5) * cellSize);
+          for (let i = 1; i < p.trail.length; i++) {
+            const pt = p.trail[i];
+            ctx.lineTo(boardX + (pt.x + 0.5) * cellSize, boardY + (pt.y + 0.5) * cellSize);
+          }
+          ctx.lineTo(px, py);
+          ctx.strokeStyle = colorHex;
+          ctx.globalAlpha = 0.35;
+          ctx.lineWidth = Math.max(2, cellSize * 0.08);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.shadowBlur = 12;
+          ctx.shadowColor = colorHex;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Core orb
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = colorHex;
+        ctx.beginPath();
+        shapePath(shapesOn ? SHAPE_FOR_COLOUR[p.color] : 'circle', px, py, Math.max(3.5, cellSize * 0.11));
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Draw grid tiles
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const tile = grid[y][x];
+          if (tile) drawTile(x, y, tile);
+        }
+      }
+
+      drawHintGhost();
+
+      // Draw burst particles
+      for (const pt of particles) {
+        ctx.save();
+        ctx.fillStyle = pt.color;
+        ctx.globalAlpha = Math.max(0, pt.life);
+        ctx.shadowBlur = 8;
+        ctx.shadowColor = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    function drawTile(x, y, tile) {
+      const cx = boardX + (x + 0.5) * cellSize;
+      const cy = boardY + (y + 0.5) * cellSize;
+      const pad = cellSize * 0.24;
+      const glow = Math.min(1, tile.litTime * 2);
+
+      ctx.save();
+
+      if (tile.type === 'wall') {
+        drawWall(x, y);
+        ctx.restore();
+        return;
+      }
+
+      // Subtle tile backing
+      if (tile.fixed) {
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.45)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.lineWidth = 1;
+        roundRect(ctx, boardX + x * cellSize + 5, boardY + y * cellSize + 5, cellSize - 10, cellSize - 10, 10);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      if (tile.type === 'mirror_slash' || tile.type === 'mirror_backslash') {
+        const color = '#38bdf8';
+        ctx.strokeStyle = glow > 0.1 ? '#e0f2fe' : color;
+        ctx.lineWidth = Math.max(2.5, cellSize * 0.085);
+        ctx.lineCap = 'round';
+        ctx.shadowBlur = 8 + glow * 16;
+        ctx.shadowColor = color;
+        ctx.beginPath();
+        if (tile.type === 'mirror_slash') {
+          ctx.moveTo(cx - pad, cy + pad);
+          ctx.lineTo(cx + pad, cy - pad);
+        } else {
+          ctx.moveTo(cx - pad, cy - pad);
+          ctx.lineTo(cx + pad, cy + pad);
+        }
+        ctx.stroke();
+      } else if (tile.type === 'splitter') {
+        const color = '#e879f9';
+        ctx.strokeStyle = glow > 0.1 ? '#fae8ff' : color;
+        ctx.lineWidth = Math.max(2, cellSize * 0.065);
+        ctx.lineCap = 'round';
+        ctx.shadowBlur = 8 + glow * 18;
+        ctx.shadowColor = color;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - pad);
+        ctx.lineTo(cx, cy + pad);
+        ctx.moveTo(cx - pad, cy);
+        ctx.lineTo(cx + pad, cy);
+        ctx.stroke();
+
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cellSize * 0.09, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (tile.type === 'chime') {
+        const color = '#fbbf24';
+        ctx.strokeStyle = glow > 0.1 ? '#fef3c7' : color;
+        ctx.fillStyle = `rgba(251, 191, 36, ${0.08 + glow * 0.35})`;
+        ctx.lineWidth = 2;
+        ctx.shadowBlur = 6 + glow * 20;
+        ctx.shadowColor = color;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - pad);
+        ctx.lineTo(cx + pad, cy);
+        ctx.lineTo(cx, cy + pad);
+        ctx.lineTo(cx - pad, cy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fef3c7';
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(2.2, cellSize * 0.06), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (tile.type === 'emitter') {
+        const color = PULSE_COLORS[tile.color || 'cyan'];
+        ctx.strokeStyle = color;
+        ctx.fillStyle = `rgba(15, 23, 42, 0.85)`;
+        ctx.lineWidth = 2.2;
+        ctx.shadowBlur = 10 + glow * 16;
+        ctx.shadowColor = color;
+
+        ctx.beginPath();
+        shapePath(shapesOn ? SHAPE_FOR_COLOUR[tile.color || 'cyan'] : 'circle', cx, cy, cellSize * 0.28);
+        ctx.fill();
+        ctx.stroke();
+
+        // Direction arrow inside emitter
+        const dir = DIRS[tile.dir];
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(cx + dir.dx * cellSize * 0.11, cy + dir.dy * cellSize * 0.11, cellSize * 0.09, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (tile.type === 'receiver') {
+        const isLit = tile.litTime > 0.15;
+        const color = isLit ? '#fbbf24' : '#64748b';
+        ctx.strokeStyle = color;
+        ctx.fillStyle = isLit ? 'rgba(251, 191, 36, 0.25)' : 'rgba(15, 23, 42, 0.65)';
+        ctx.lineWidth = 2.2;
+        ctx.shadowBlur = isLit ? 22 : 0;
+        ctx.shadowColor = '#fbbf24';
+
+        ctx.beginPath();
+        shapePath(shapesOn ? 'diamond' : 'circle', cx, cy, cellSize * 0.26);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, cellSize * 0.1, 0, Math.PI * 2);
+        ctx.fillStyle = isLit ? '#fef3c7' : '#94a3b8';
+        ctx.fill();
+      
+        if (tile.order) {
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = isLit ? '#fef3c7' : '#94a3b8';
+          ctx.font = `600 ${Math.round(cellSize * 0.24)}px Inter, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(tile.order), cx, cy - cellSize * 0.42);
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // Colour-blind shapes: each glow colour also gets its own shape (on in shapes mode)
+    const SHAPE_FOR_COLOUR = { cyan: 'circle', amber: 'square', magenta: 'triangle' };
+    let shapesOn = false;
+    try { shapesOn = localStorage.getItem('nocturne-grid-shapes') === '1'; } catch { shapesOn = false; }
+
+    function setShapes(on) {
+      shapesOn = on;
+      document.body.classList.toggle('shapes-mode', on);
+      const btn = document.getElementById('shapes-btn');
+      btn.setAttribute('aria-pressed', String(on));
+      try { localStorage.setItem('nocturne-grid-shapes', on ? '1' : '0'); } catch { /* storage blocked: setting lasts this visit */ }
+    }
+
+    document.getElementById('shapes-btn').addEventListener('click', () => {
+      setShapes(!shapesOn);
+      showToast(shapesOn ? 'Colour-blind shapes on' : 'Colour-blind shapes off');
+    });
+
+    // Draws a filled/stroked outline path for a shape around (x, y); the caller fills and strokes it
+    function shapePath(shape, x, y, r) {
+      ctx.beginPath();
+      if (shape === 'square') {
+        ctx.rect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8);
+      } else if (shape === 'triangle') {
+        ctx.moveTo(x, y - r * 1.1);
+        ctx.lineTo(x + r * 1.0, y + r * 0.8);
+        ctx.lineTo(x - r * 1.0, y + r * 0.8);
+        ctx.closePath();
+      } else if (shape === 'diamond') {
+        ctx.moveTo(x, y - r * 1.15);
+        ctx.lineTo(x + r * 1.15, y);
+        ctx.lineTo(x, y + r * 1.15);
+        ctx.lineTo(x - r * 1.15, y);
+        ctx.closePath();
+      } else {
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
+    }
+
+    // Solid slate block for walls: fixed, dim, and it never lights up
+    function drawWall(x, y) {
+      const px = boardX + x * cellSize;
+      const py = boardY + y * cellSize;
+      const inset = cellSize * 0.08;
+      ctx.fillStyle = 'rgba(51, 65, 85, 0.92)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.lineWidth = 1;
+      roundRect(ctx, px + inset, py + inset, cellSize - inset * 2, cellSize - inset * 2, 6);
+      ctx.fill();
+      ctx.stroke();
+      // Subtle top-left highlight so the block reads as stone
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.14)';
+      ctx.beginPath();
+      ctx.moveTo(px + inset + 4, py + cellSize - inset - 4);
+      ctx.lineTo(px + inset + 4, py + inset + 4);
+      ctx.lineTo(px + cellSize - inset - 4, py + inset + 4);
+      ctx.stroke();
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function gameLoop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      update(dt);
+      draw();
+      updateHint();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // =========================================================================
+    // 6. INTERACTION & TOOL HANDLING
+    // =========================================================================
+    function getCellFromPointer(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.floor((clientX - rect.left - boardX) / cellSize);
+      const y = Math.floor((clientY - rect.top - boardY) / cellSize);
+      if (x >= 0 && x < GRID_SIZE && y >= 0 && y < GRID_SIZE) {
+        return { x, y };
+      }
+      return { x: -1, y: -1 };
+    }
+
+    // Wrapper: records undo history and counts a move only when the board really changed
+    function applyTool(cx, cy, isRightClick = false) {
+      synth.init();
+      if (cx < 0 || cy < 0) return;
+      const before = snapshotPlaced();
+      applyToolInner(cx, cy, isRightClick);
+      if (snapshotPlaced() !== before) {
+        undoStack.push(before);
+        if (undoStack.length > 100) undoStack.shift();
+        moves = placedCount();
+        if (solveStart === null) solveStart = performance.now(); // timer starts at first change
+        updateSubtitle();
+      }
+    }
+
+    function applyToolInner(cx, cy, isRightClick = false) {
+
+      const existing = grid[cy][cx];
+      if (existing && existing.fixed) return;
+
+      if (isRightClick || selectedTool === 'eraser') {
+        if (existing) {
+          grid[cy][cx] = null;
+          addRipple(cx, cy, '#fb7185', cellSize * 0.5);
+        }
+        return;
+      }
+
+      // Clicking an existing player-placed tile rotates / cycles it
+      if (existing) {
+        if (existing.type === 'mirror_slash') {
+          existing.type = 'mirror_backslash';
+        } else if (existing.type === 'mirror_backslash') {
+          existing.type = 'mirror_slash';
+        } else if (existing.type === 'emitter') {
+          existing.dir = (existing.dir + 1) % 4;
+        } else {
+          // Cycle to selected tool if different
+          grid[cy][cx] = createTileFromTool(selectedTool);
+        }
+        addRipple(cx, cy, '#38bdf8', cellSize * 0.5);
+        synth.playNote((cx + cy) % synth.scale.length, 'bounce');
+        return;
+      }
+
+      // Tile limit: a level can cap how many player tiles may be placed
+      const limit = LEVELS[currentLevelIdx].maxTiles;
+      if (limit && placedCount() >= limit) {
+        showToast('Tile limit reached');
+        return;
+      }
+
+      // Place new tile
+      grid[cy][cx] = createTileFromTool(selectedTool);
+      addRipple(cx, cy, selectedTool === 'chime' ? '#fbbf24' : '#38bdf8', cellSize * 0.55);
+      synth.playNote((cx + cy) % synth.scale.length, 'bounce');
+    }
+
+    function createTileFromTool(tool) {
+      if (tool === 'emitter') {
+        return { type: 'emitter', dir: 1, color: 'cyan', fixed: false, litTime: 0 };
+      }
+      return { type: tool, fixed: false, litTime: 0 };
+    }
+
+    canvas.addEventListener('pointermove', (e) => {
+      hoverCell = getCellFromPointer(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointerleave', () => {
+      hoverCell = { x: -1, y: -1 };
+    });
+    // Touch: tap places/rotates, long-press (450 ms) erases. Mouse behaves as before.
+    let longPressTimer = null;
+    let longPressFired = false;
+    let pendingTouch = null;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) return; // handled by contextmenu
+      const cell = getCellFromPointer(e.clientX, e.clientY);
+      if (e.pointerType === 'touch') {
+        pendingTouch = cell;
+        longPressFired = false;
+        clearTimeout(longPressTimer);
+        longPressTimer = setTimeout(() => {
+          longPressFired = true;
+          pendingTouch = null;
+          applyTool(cell.x, cell.y, true);
+          showToast('Erased');
+        }, 450);
+        return;
+      }
+      applyTool(cell.x, cell.y, false);
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      if (e.pointerType !== 'touch') return;
+      clearTimeout(longPressTimer);
+      if (!longPressFired && pendingTouch) {
+        const c = pendingTouch;
+        pendingTouch = null;
+        applyTool(c.x, c.y, false);
+      }
+    });
+    canvas.addEventListener('pointercancel', () => {
+      clearTimeout(longPressTimer);
+      pendingTouch = null;
+    });
+    canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const cell = getCellFromPointer(e.clientX, e.clientY);
+      applyTool(cell.x, cell.y, true);
+    });
+
+    // Toolbar selection
+    function selectTool(tool) {
+      selectedTool = tool;
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tool === tool);
+      });
+    }
+
+    document.querySelectorAll('.tool-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        synth.init();
+        selectTool(btn.dataset.tool);
+      });
+    });
+
+    // Header Controls
+    document.getElementById('level-select').addEventListener('change', (e) => {
+      synth.init();
+      if (loadLevel(parseInt(e.target.value, 10)) === false) { buildLevelSelect(); return; }
+      emitFromAllEmitters();
+    });
+
+    document.getElementById('next-level-btn').addEventListener('click', () => {
+      synth.init();
+      const next = (currentLevelIdx + 1) % LEVELS.length;
+      loadLevel(next);
+      emitFromAllEmitters();
+    });
+
+    const playBtn = document.getElementById('play-btn');
+    playBtn.addEventListener('click', () => {
+      synth.init();
+      isPlaying = !isPlaying;
+      document.getElementById('play-icon').classList.toggle('hidden', isPlaying);
+      document.getElementById('pause-icon').classList.toggle('hidden', !isPlaying);
+      document.getElementById('play-label').textContent = isPlaying ? 'Playing' : 'Paused';
+      if (isPlaying && pulses.length === 0) emitFromAllEmitters();
+    });
+
+    const bpmSlider = document.getElementById('bpm-slider');
+    const bpmValue = document.getElementById('bpm-value');
+    bpmSlider.addEventListener('input', (e) => {
+      bpm = parseInt(e.target.value, 10);
+      bpmValue.textContent = String(bpm);
+      synth.setBpm(bpm);
+    });
+
+    const muteBtn = document.getElementById('mute-btn');
+    muteBtn.addEventListener('click', () => {
+      synth.init();
+      synth.setMuted(!synth.muted);
+      document.getElementById('sound-on-icon').classList.toggle('hidden', synth.muted);
+      document.getElementById('sound-off-icon').classList.toggle('hidden', !synth.muted);
+    });
+
+    document.getElementById('clear-btn').addEventListener('click', () => {
+      synth.init();
+      const beforeClear = snapshotPlaced();
+      if (beforeClear !== '[]') {
+        undoStack.push(beforeClear);
+        if (undoStack.length > 100) undoStack.shift();
+        moves = 0;
+        updateSubtitle();
+      }
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          if (grid[y][x] && !grid[y][x].fixed) {
+            grid[y][x] = null;
+          }
+        }
+      }
+      pulses = [];
+      solvedState = false;
+      document.getElementById('solved-banner').classList.add('hidden');
+      showToast('Cleared player-placed tiles');
+    });
+
+    // =========================================================================
+    // 7. BASE64 URL HASH SHARING
+    // =========================================================================
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('hidden', 'toast-anim');
+      void toast.offsetWidth; // trigger reflow
+      toast.classList.add('toast-anim');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.classList.add('hidden'), 2400);
+    }
+
+    function encodeGridToHash() {
+      const placed = [];
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const t = grid[y][x];
+          if (t && !t.fixed) {
+            placed.push([x, y, t.type, t.dir ?? 1]);
+          }
+        }
+      }
+      const best = progress[LEVELS[currentLevelIdx].name]?.bestMoves;
+      const payload = { n: LEVELS[currentLevelIdx].name, l: currentLevelIdx, b: bpm, p: placed, t: best ?? null };
+      const encoded = btoa(JSON.stringify(payload));
+      return `#grid=${encoded}`;
+    }
+
+    // =========================================================================
+    // 7c. LEVEL EDITOR: save a Sandbox board as a level, share it by link
+    // =========================================================================
+    const LEVEL_HASH = '#level=';
+    const LEVEL_LINK_MAX = 20000; // characters, to refuse oversized links
+    const EDITOR_TYPES = ['mirror_slash', 'mirror_backslash', 'splitter', 'chime'];
+    const FIXED_TYPES = ['emitter', 'receiver', 'wall'];
+
+    function toBase64Utf8(str) {
+      let bin = '';
+      new TextEncoder().encode(str).forEach(b => { bin += String.fromCharCode(b); });
+      return btoa(bin);
+    }
+    function fromBase64Utf8(b64) {
+      const bin = atob(b64);
+      return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+    }
+
+    // Sandbox board -> level data: emitters, receivers and walls become fixed tiles,
+    // player tiles become the starter layout
+    function sandboxToLevelData(name, par, maxTiles) {
+      const fixed = [];
+      const starter = [];
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const t = grid[y][x];
+          if (!t) continue;
+          if (FIXED_TYPES.includes(t.type) && !t.starter) {
+            const item = { x, y, type: t.type };
+            if (t.type === 'emitter') { item.dir = t.dir; item.color = 'cyan'; }
+            if (t.type === 'receiver' && Number.isInteger(t.note)) item.note = t.note;
+            fixed.push(item);
+          } else if (EDITOR_TYPES.includes(t.type)) {
+            starter.push({ x, y, type: t.type, dir: t.dir ?? 1 });
+          }
+        }
+      }
+      const data = { v: 1, name, par, fixed, starter };
+      if (maxTiles !== undefined) data.maxTiles = maxTiles;
+      return data;
+    }
+
+    // Checks level data from a link before it is used. Returns a clean level, or null if anything is off.
+    function validateLevelData(raw) {
+      const isInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+      const inGrid = (x, y) => isInt(x, 0, GRID_SIZE - 1) && isInt(y, 0, GRID_SIZE - 1);
+      if (!raw || typeof raw !== 'object') return null;
+      if (typeof raw.name !== 'string' || raw.name.trim() === '' || raw.name.length > 60) return null;
+      if (!isInt(raw.par, 1, 20)) return null;
+      if (raw.maxTiles !== undefined && !isInt(raw.maxTiles, 1, 50)) return null;
+      if (!Array.isArray(raw.fixed) || !Array.isArray(raw.starter)) return null;
+      if (raw.fixed.length > 100 || raw.starter.length > 100) return null;
+
+      const used = new Set();
+      const claim = (x, y) => { const k = `${x},${y}`; if (used.has(k)) return false; used.add(k); return true; };
+
+      const fixed = [];
+      for (const f of raw.fixed) {
+        if (!f || typeof f !== 'object' || !FIXED_TYPES.includes(f.type)) return null;
+        if (!inGrid(f.x, f.y) || !claim(f.x, f.y)) return null;
+        const item = { x: f.x, y: f.y, type: f.type };
+        if (f.type === 'emitter') {
+          if (!isInt(f.dir, 0, 3)) return null;
+          item.dir = f.dir;
+          item.color = 'cyan';
+        }
+        if (f.type === 'receiver' && f.note !== undefined) {
+          if (!isInt(f.note, 0, 9)) return null;
+          item.note = f.note;
+        }
+        fixed.push(item);
+      }
+
+      const starter = [];
+      for (const s of raw.starter) {
+        if (!s || typeof s !== 'object' || !EDITOR_TYPES.includes(s.type)) return null;
+        if (!inGrid(s.x, s.y) || !claim(s.x, s.y)) return null;
+        starter.push({ x: s.x, y: s.y, type: s.type, dir: isInt(s.dir, 0, 3) ? s.dir : 1 });
+      }
+
+      if (!fixed.some(f => f.type === 'emitter') || !fixed.some(f => f.type === 'receiver')) return null;
+
+      const level = {
+        name: 'Shared · ' + raw.name.trim(),
+        isSandbox: false,
+        shared: true,
+        par: raw.par,
+        hint: 'Shared level. Place tiles so every receiver lights at the same moment.',
+        fixed,
+        starter
+      };
+      if (raw.maxTiles !== undefined) level.maxTiles = raw.maxTiles;
+      return level;
+    }
+
+    function levelFromHash() {
+      const hash = window.location.hash;
+      if (!hash.startsWith(LEVEL_HASH) || hash.length > LEVEL_LINK_MAX) return null;
+      try {
+        return validateLevelData(JSON.parse(fromBase64Utf8(hash.slice(LEVEL_HASH.length))));
+      } catch {
+        return null;
+      }
+    }
+
+    // Loads a level from a #level= link as a temporary Shared level at the end of LEVELS
+    // (after Sandbox, so no existing index moves)
+    function loadSharedLevelFromHash() {
+      if (!window.location.hash.startsWith(LEVEL_HASH)) return false;
+      const level = levelFromHash();
+      if (!level) {
+        showToast('That level link is not valid');
+        return false;
+      }
+      LEVELS.push(level);
+      buildLevelSelect();
+      loadLevel(LEVELS.length - 1);
+      showToast(`Loaded ${level.name}`);
+      return true;
+    }
+
+    function openLevelEditor() {
+      if (!LEVELS[currentLevelIdx].isSandbox) return;
+      document.getElementById('le-link').value = '';
+      document.getElementById('le-error').textContent = '';
+      document.getElementById('level-editor').classList.remove('hidden');
+      document.getElementById('le-name').focus();
+    }
+
+    function closeLevelEditor() {
+      document.getElementById('level-editor').classList.add('hidden');
+    }
+
+    function createLevelLink() {
+      const err = document.getElementById('le-error');
+      const name = document.getElementById('le-name').value.trim();
+      const par = Number(document.getElementById('le-par').value);
+      const maxRaw = document.getElementById('le-max').value.trim();
+      const maxTiles = maxRaw === '' ? undefined : Number(maxRaw);
+      if (name === '') { err.textContent = 'Give the level a name.'; return; }
+      if (!Number.isInteger(par) || par < 1 || par > 20) { err.textContent = 'Par must be a whole number from 1 to 20.'; return; }
+      if (maxTiles !== undefined && (!Number.isInteger(maxTiles) || maxTiles < 1 || maxTiles > 50)) {
+        err.textContent = 'Tile limit must be a whole number from 1 to 50, or left blank.';
+        return;
+      }
+      const data = sandboxToLevelData(name.slice(0, 60), par, maxTiles);
+      if (!data.fixed.some(f => f.type === 'emitter') || !data.fixed.some(f => f.type === 'receiver')) {
+        err.textContent = 'Add at least one emitter and one receiver first.';
+        return;
+      }
+      const link = window.location.href.split('#')[0] + LEVEL_HASH + toBase64Utf8(JSON.stringify(data));
+      if (link.length > LEVEL_LINK_MAX) { err.textContent = 'This board is too big to share as a link.'; return; }
+      document.getElementById('le-link').value = link;
+      err.textContent = '';
+    }
+
+    function copyLevelLink() {
+      const input = document.getElementById('le-link');
+      if (!input.value) { document.getElementById('le-error').textContent = 'Create the link first.'; return; }
+      input.select();
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch { copied = false; }
+      showToast(copied ? 'Level link copied!' : 'Link selected: press Ctrl+C to copy');
+    }
+
+    document.getElementById('save-level-btn').addEventListener('click', openLevelEditor);
+    document.getElementById('le-create').addEventListener('click', createLevelLink);
+    document.getElementById('le-copy').addEventListener('click', copyLevelLink);
+    document.getElementById('le-close').addEventListener('click', closeLevelEditor);
+    document.getElementById('level-editor').addEventListener('click', (e) => {
+      if (e.target.id === 'level-editor') closeLevelEditor();
+    });
+
+    function loadFromHash() {
+      try {
+        const hash = window.location.hash;
+        if (!hash.startsWith('#grid=')) return false;
+        const raw = atob(hash.slice(6));
+        const data = JSON.parse(raw);
+        // New links carry the level name. Older links carry an index; levels from index 1 on moved down
+        // one place when Tutorial · Splitters was added, so those indexes shift by one.
+        let levelIdx = -1;
+        if (typeof data.n === 'string') levelIdx = LEVELS.findIndex(l => l.name === data.n);
+        else if (typeof data.l === 'number') levelIdx = data.l >= 1 ? data.l + 1 : data.l;
+        if (levelIdx >= 0 && LEVELS[levelIdx]) loadLevel(levelIdx);
+        if (typeof data.b === 'number') {
+          bpm = Math.max(80, Math.min(160, data.b));
+          bpmSlider.value = String(bpm);
+          bpmValue.textContent = String(bpm);
+          synth.setBpm(bpm);
+        }
+        if (Array.isArray(data.p)) {
+          for (const [x, y, type, dir] of data.p) {
+            if (x >= 0 && x < GRID_SIZE && y >= 0 && y < GRID_SIZE && (!grid[y][x] || !grid[y][x].fixed)) {
+              grid[y][x] = { type, dir: dir ?? 1, color: 'cyan', fixed: false, litTime: 0 };
+            }
+          }
+        }
+        challengeTarget = typeof data.t === 'number' ? data.t : null;
+        moves = placedCount();
+        updateSubtitle();
+        showToast(challengeTarget !== null ? `Challenge: beat ${challengeTarget} tiles!` : 'Loaded shared loop!');
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    document.getElementById('share-btn').addEventListener('click', () => {
+      const hash = encodeGridToHash();
+      window.location.hash = hash;
+      const fullUrl = window.location.href;
+
+      // Fallback copy using execCommand for iframe compatibility
+      const tempInput = document.createElement('input');
+      tempInput.value = fullUrl;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      try {
+        document.execCommand('copy');
+        showToast('Challenge link copied!');
+      } catch {
+        showToast('URL updated — copy from address bar!');
+      }
+      document.body.removeChild(tempInput);
+    });
+
+    // =========================================================================
+    // 7a. PROGRESS, STARS, HINTS, DAILY PUZZLE, CHILL & VOLUME, SOLVE EFFECTS
+    // =========================================================================
+    const PROGRESS_KEY = 'nocturne-grid-progress';
+    let progress = {};
+    try { progress = JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {}; } catch { progress = {}; }
+    let challengeTarget = null; // "beat N moves" from a friend's link
+
+    function saveProgress() {
+      try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch { /* storage blocked: progress just won't persist */ }
+    }
+
+    // 3 stars at or under par, 2 stars within 2 moves of par, otherwise 1
+    // Badges are earned once and kept in localStorage. AI-solved clears do not count, same as notes.
+    const BADGES_KEY = 'nocturne-grid-badges';
+    const BADGES = [
+      { id: 'first', name: 'First Light', desc: 'Solve any level' },
+      { id: 'pure', name: 'Pure', desc: 'Solve a level with par tiles or fewer, for 3 stars' },
+      { id: 'chill', name: 'Chill Listener', desc: 'Solve a level with Chill mode on' },
+      { id: 'daily', name: 'Daily Keeper', desc: "Solve today's daily puzzle" }
+    ];
+    let badges = [];
+    try { badges = JSON.parse(localStorage.getItem(BADGES_KEY)) || []; } catch { badges = []; }
+    if (!Array.isArray(badges)) badges = [];
+    let dailyLevelName = null; // set while today's daily puzzle is the loaded level
+
+    function renderBadges() {
+      const row = document.getElementById('badge-row');
+      row.innerHTML = BADGES.map(b => {
+        const on = badges.includes(b.id);
+        return `<span title="${b.name}: ${b.desc}" class="px-2 py-1 rounded-lg text-[11px] border ${on ? 'border-amber-300/60 bg-amber-400/15 text-amber-100' : 'border-slate-700/50 bg-slate-900/40 text-slate-500'}">${on ? '★' : '☆'} ${b.name}</span>`;
+      }).join('');
+    }
+
+    function earnBadge(id) {
+      if (badges.includes(id)) return;
+      badges.push(id);
+      try { localStorage.setItem(BADGES_KEY, JSON.stringify(badges)); } catch { /* storage blocked: badge lasts this visit */ }
+      showToast(`Badge earned: ${BADGES.find(b => b.id === id).name}`);
+      renderBadges();
+    }
+
+    function starsFor(lvl, movesUsed) {
+      return movesUsed <= lvl.par ? 3 : movesUsed <= lvl.par + 2 ? 2 : 1;
+    }
+
+    // Chapters: a chapter opens once every level in the chapter before it is solved. Levels inside a chapter are open.
+    function isUnlocked(idx) {
+      const lvl = LEVELS[idx];
+      if (!lvl || lvl.isSandbox || !lvl.chapter || lvl.chapter === 1) return true;
+      return LEVELS.filter(l => l.chapter === lvl.chapter - 1).every(l => progress[l.name]);
+    }
+
+    function chapterLevels(chapter) {
+      return LEVELS.filter(l => l.chapter === chapter);
+    }
+
+    function buildLevelSelect() {
+      const sel = document.getElementById('level-select');
+      let html = '';
+      let group = null;
+      LEVELS.forEach((lvl, i) => {
+        const g = lvl.isSandbox ? 'Sandbox' : lvl.shared ? 'Shared' : lvl.tutorial ? 'Chapter 1' : lvl.bonus ? 'Bonus levels' : `Chapter ${lvl.chapter}`;
+        if (g !== group) {
+          if (group !== null) html += '</optgroup>';
+          html += `<optgroup label="${g}">`;
+          group = g;
+        }
+        const p = progress[lvl.name];
+        const locked = !isUnlocked(i);
+        const badge = lvl.isSandbox || !p ? '' : ` ${'★'.repeat(p.stars)}`;
+        html += `<option value="${i}"${locked ? ' disabled' : ''}>${locked ? '🔒 ' : ''}${escapeHtml(lvl.name.replace(' · ', ': '))}${badge}</option>`;
+      });
+      if (group !== null) html += '</optgroup>';
+      sel.innerHTML = html;
+      sel.value = String(currentLevelIdx);
+    }
+
+    function triggerSolveFx() {
+      if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      wrapper.classList.remove('solve-shake');
+      void wrapper.offsetWidth; // restart the animation
+      wrapper.classList.add('solve-shake');
+      const flash = document.getElementById('flash-overlay');
+      flash.classList.remove('flash');
+      void flash.offsetWidth;
+      flash.classList.add('flash');
+    }
+
+    // Hint line: level tip, how many receivers are lit right now, and any challenge target
+    function updateHint() {
+      const lvl = LEVELS[currentLevelIdx];
+      const parts = [];
+      if (lvl.hint) parts.push(lvl.hint);
+      if (lvl.maxTiles) parts.push(`Tiles: ${placedCount()} / ${lvl.maxTiles}`);
+      if (!lvl.isSandbox) {
+        let total = 0;
+        let lit = 0;
+        for (let y = 0; y < GRID_SIZE; y++) {
+          for (let x = 0; x < GRID_SIZE; x++) {
+            const t = grid[y][x];
+            if (t && t.type === 'receiver') {
+              total++;
+              if (t.litTime > 0.15) lit++;
+            }
+          }
+        }
+        if (total) parts.push(`${lit}/${total} receivers lit`);
+      }
+      if (challengeTarget !== null) parts.push(`Challenge: beat ${challengeTarget} tile${challengeTarget === 1 ? '' : 's'}`);
+      const text = parts.join(' · ');
+      const el = document.getElementById('hint-text');
+      if (el.textContent !== text) el.textContent = text;
+    }
+
+    // Daily puzzle: same level for everyone on a given day (skips Tutorial and Sandbox)
+    function loadDailyPuzzle() {
+      const playable = LEVELS.map((_, i) => i).filter(i => i !== 0 && !LEVELS[i].isSandbox && !LEVELS[i].shared && !LEVELS[i].tutorial && isUnlocked(i));
+      const now = new Date();
+      const dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
+      const idx = playable[dayOfYear % playable.length];
+      synth.init();
+      loadLevel(idx);
+      dailyLevelName = LEVELS[idx].name; // set after loadLevel, which clears it
+      emitFromAllEmitters();
+      showToast(`Today's puzzle: ${LEVELS[idx].name}`);
+    }
+
+    document.getElementById('daily-btn').addEventListener('click', loadDailyPuzzle);
+
+    document.getElementById('chill-btn').addEventListener('click', (e) => {
+      synth.init();
+      const on = !synth.chill;
+      synth.setChill(on);
+      e.currentTarget.classList.toggle('active', on);
+      showToast(on ? 'Chill mode on' : 'Chill mode off');
+    });
+
+    document.getElementById('volume-slider').addEventListener('input', (e) => {
+      synth.init();
+      synth.setVolume(parseInt(e.target.value, 10) / 100);
+    });
+
+    // =========================================================================
+    // 7f. NOTES CURRENCY, STUDIO SYNTH SHOP, HINTS
+    // =========================================================================
+    const WALLET_KEY = 'nocturne-grid-wallet';
+    const START_NOTES = 100;
+    const REWARDS = { firstClear: 50, noHint: 25, encore: 15 };
+    const HINT_COST = 25;
+    const HINT_MS = 6000;
+    const SYNTHS = [
+      { id: 'chime', name: 'Ambient Chime', price: 0, desc: 'Soft triangle chimes. The original sound.' },
+      { id: 'lofi', name: 'Lo-fi Piano', price: 120, desc: 'Warm, slightly detuned keys with a long tail.' },
+      { id: 'musicbox', name: 'Music Box', price: 180, desc: 'Bright, bell-like plucks with a shimmering top.' }
+    ];
+
+    // Background themes: unlocked in the shop. Each sets the page background, its glows and the board fill.
+    const THEMES = [
+      { id: 'nocturne', name: 'Nocturne', price: 0, desc: 'The original deep-blue night.', bg: '#0b0d14', glowA: 'rgba(56, 189, 248, 0.06)', glowB: 'rgba(232, 121, 249, 0.06)', board: 'rgba(13, 17, 26, 0.72)' },
+      { id: 'sakura', name: 'Sakura Dusk', price: 140, desc: 'Plum dusk with soft pink light.', bg: '#150b13', glowA: 'rgba(244, 114, 182, 0.09)', glowB: 'rgba(253, 164, 175, 0.06)', board: 'rgba(26, 13, 23, 0.72)' },
+      { id: 'moss', name: 'Emerald Moss', price: 160, desc: 'Forest-floor green with mossy glows.', bg: '#08130f', glowA: 'rgba(52, 211, 153, 0.08)', glowB: 'rgba(132, 204, 22, 0.05)', board: 'rgba(9, 22, 17, 0.72)' },
+      { id: 'amber', name: 'Solar Amber', price: 200, desc: 'Warm ember glow over dark bronze.', bg: '#140f09', glowA: 'rgba(251, 191, 36, 0.08)', glowB: 'rgba(249, 115, 22, 0.06)', board: 'rgba(24, 18, 10, 0.72)' }
+    ];
+    let boardFill = 'rgba(13, 17, 26, 0.72)'; // read by draw()
+    let themePreviewTimer = null;
+
+    function applyTheme(id) {
+      const t = THEMES.find(x => x.id === id) || THEMES[0];
+      document.body.style.backgroundColor = t.bg;
+      document.body.style.backgroundImage =
+        `radial-gradient(circle at 20% 15%, ${t.glowA}, transparent 40%), radial-gradient(circle at 80% 85%, ${t.glowB}, transparent 40%)`;
+      boardFill = t.board;
+    }
+
+    let wallet = { notes: START_NOTES, owned: ['chime'], active: 'chime', themesOwned: ['nocturne'], theme: 'nocturne' };
+    try {
+      const stored = JSON.parse(localStorage.getItem(WALLET_KEY));
+      if (stored && typeof stored.notes === 'number') {
+        wallet = {
+          notes: Math.max(0, Math.floor(stored.notes)),
+          owned: Array.isArray(stored.owned) ? stored.owned.filter(id => SYNTHS.some(s => s.id === id)) : ['chime'],
+          active: typeof stored.active === 'string' ? stored.active : 'chime',
+          themesOwned: Array.isArray(stored.themesOwned) ? stored.themesOwned.filter(id => THEMES.some(t => t.id === id)) : ['nocturne'],
+          theme: typeof stored.theme === 'string' ? stored.theme : 'nocturne'
+        };
+      }
+    } catch { /* unreadable storage: start fresh */ }
+    if (!wallet.owned.includes('chime')) wallet.owned.unshift('chime');
+    if (!wallet.owned.includes(wallet.active)) wallet.active = 'chime';
+    synth.voice = wallet.active;
+    if (!wallet.themesOwned.includes('nocturne')) wallet.themesOwned.unshift('nocturne');
+    if (!wallet.themesOwned.includes(wallet.theme)) wallet.theme = 'nocturne';
+    applyTheme(wallet.theme);
+
+    function saveWallet() {
+      try { localStorage.setItem(WALLET_KEY, JSON.stringify(wallet)); } catch { /* storage blocked */ }
+    }
+
+    // Per-attempt state, reset whenever a level loads
+    let attemptHints = 0;
+    let attemptAssisted = false; // AI solver used: this clear earns no notes
+    let hintGhost = null;        // { x, y, kind: 'missing' | 'wrong', type, until }
+
+    function renderWallet() {
+      document.getElementById('notes-count').textContent = String(wallet.notes);
+      document.getElementById('shop-balance').textContent = String(wallet.notes);
+    }
+
+    function addNotes(amount) {
+      wallet.notes = Math.max(0, wallet.notes + amount);
+      saveWallet();
+      renderWallet();
+    }
+
+    // Reference answer for the current level. Only stored answers are used, so the player's board is never touched.
+    function referenceAnswer() {
+      const lvl = LEVELS[currentLevelIdx];
+      return lvl.solution || KNOWN_SOLUTIONS[lvl.name] || null;
+    }
+
+    // One tile to point at: a wrong tile first, otherwise a missing one
+    function findHintTarget() {
+      const sol = referenceAnswer();
+      if (!sol) return null;
+      const bySol = new Map(sol.map(s => [`${s.x},${s.y}`, s]));
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const t = grid[y][x];
+          if (!t || t.fixed || t.starter) continue;
+          const s = bySol.get(`${x},${y}`);
+          if (!s || s.type !== t.type) return { x, y, kind: 'wrong', type: t.type };
+        }
+      }
+      for (const s of sol) {
+        const t = grid[s.y][s.x];
+        const present = t && (t.fixed || t.starter || t.type === s.type);
+        if (!present) return { x: s.x, y: s.y, kind: 'missing', type: s.type };
+      }
+      return null;
+    }
+
+    function useHint() {
+      if (LEVELS[currentLevelIdx].isSandbox) { showToast('Hints work on puzzle levels'); return; }
+      if (solvedState) { showToast('Already solved'); return; }
+      if (wallet.notes < HINT_COST) { showToast(`A hint costs ${HINT_COST} notes`); return; }
+      const target = findHintTarget();
+      if (!target) { showToast('No hint available here'); return; }
+      attemptHints++;
+      addNotes(-HINT_COST);
+      hintGhost = { ...target, until: performance.now() + HINT_MS };
+      showToast(`-${HINT_COST} notes · ${target.kind === 'wrong' ? 'a tile here is off the answer' : 'a tile is missing here'}`);
+    }
+
+    // The ghost clears when the matching tile is placed, or after its time runs out
+    function updateHintGhost() {
+      if (!hintGhost) return;
+      const t = grid[hintGhost.y][hintGhost.x];
+      const matched = hintGhost.kind === 'missing'
+        ? !!(t && (t.fixed || t.starter || t.type === hintGhost.type))
+        : !(t && !t.fixed && !t.starter && t.type === hintGhost.type);
+      if (matched || performance.now() > hintGhost.until) hintGhost = null;
+    }
+
+    function drawHintGhost() {
+      if (!hintGhost) return;
+      const now = performance.now();
+      const fade = Math.max(0, Math.min(1, (hintGhost.until - now) / 900));
+      const pulse = 0.5 + 0.5 * Math.sin(now / 150);
+      const pad = cellSize * (0.16 - 0.04 * pulse);
+      ctx.save();
+      ctx.globalAlpha = fade * (0.45 + 0.45 * pulse);
+      ctx.strokeStyle = hintGhost.kind === 'wrong' ? '#f87171' : '#e2e8f0';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.strokeRect(boardX + hintGhost.x * cellSize + pad, boardY + hintGhost.y * cellSize + pad, cellSize - pad * 2, cellSize - pad * 2);
+      ctx.restore();
+    }
+
+    // Studio Synth Shop: synths and backgrounds share one list
+    function renderShop() {
+      const synthCards = SYNTHS.map(x => shopCard('synth', x.id, x.name, x.desc, x.price,
+        wallet.owned.includes(x.id), wallet.active === x.id)).join('');
+      const themeCards = THEMES.map(x => shopCard('theme', x.id, x.name, x.desc, x.price,
+        wallet.themesOwned.includes(x.id), wallet.theme === x.id)).join('');
+      document.getElementById('shop-list').innerHTML =
+        `<div class="text-[11px] uppercase tracking-widest text-slate-500">Synths</div>${synthCards}` +
+        `<div class="text-[11px] uppercase tracking-widest text-slate-500 mt-3">Backgrounds</div>${themeCards}`;
+      renderWallet();
+    }
+
+    function shopCard(kind, id, name, desc, price, owned, equipped) {
+      let action;
+      if (equipped) {
+        action = '<span class="px-2.5 py-1.5 text-xs text-emerald-300">Equipped</span>';
+      } else if (owned) {
+        action = `<button data-kind="${kind}" data-act="equip" data-id="${id}" class="px-2.5 py-1.5 rounded-lg border border-slate-600/70 bg-slate-800/70 hover:bg-slate-700/70 text-xs text-slate-100 transition active:scale-95">Equip</button>`;
+      } else {
+        action = `<button data-kind="${kind}" data-act="buy" data-id="${id}" ${wallet.notes < price ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 hover:bg-amber-500/25 text-xs text-amber-100 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">Buy · ${price}</button>`;
+      }
+      return `<div class="flex items-center justify-between gap-3 rounded-xl border border-slate-700/60 bg-slate-900/60 px-3 py-2.5">
+          <div class="min-w-0">
+            <div class="text-sm font-medium text-slate-100">${name}</div>
+            <div class="text-[11px] text-slate-400 leading-snug">${desc}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button data-kind="${kind}" data-act="preview" data-id="${id}" class="px-2.5 py-1.5 rounded-lg border border-slate-600/70 bg-slate-800/70 hover:bg-slate-700/70 text-xs text-slate-100 transition active:scale-95">Preview</button>
+            ${action}
+          </div>
+        </div>`;
+    }
+
+    // Shows a background for 2.5 seconds, then returns to the equipped one
+    function previewTheme(id) {
+      clearTimeout(themePreviewTimer);
+      applyTheme(id);
+      themePreviewTimer = setTimeout(() => applyTheme(wallet.theme), 2500);
+    }
+
+    function openShop() {
+      synth.init();
+      renderShop();
+      document.getElementById('shop-modal').classList.remove('hidden');
+    }
+
+    function closeShop() {
+      document.getElementById('shop-modal').classList.add('hidden');
+    }
+
+    document.getElementById('shop-list').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-act]');
+      if (!btn) return;
+      synth.init();
+      const kind = btn.dataset.kind;
+      const id = btn.dataset.id;
+      const act = btn.dataset.act;
+      if (kind === 'synth') {
+        const s = SYNTHS.find(x => x.id === id);
+        if (act === 'preview') { synth.previewVoice(id); return; }
+        if (act === 'buy') {
+          if (wallet.owned.includes(id)) return;
+          if (wallet.notes < s.price) { showToast(`${s.name} costs ${s.price} notes`); return; }
+          wallet.notes -= s.price;
+          wallet.owned.push(id);
+          saveWallet();
+          showToast(`Bought ${s.name}`);
+        } else if (act === 'equip') {
+          if (!wallet.owned.includes(id)) return;
+          wallet.active = id;
+          synth.voice = id;
+          saveWallet();
+          showToast(`${s.name} equipped`);
+        }
+      } else if (kind === 'theme') {
+        const t = THEMES.find(x => x.id === id);
+        if (act === 'preview') { previewTheme(id); return; }
+        if (act === 'buy') {
+          if (wallet.themesOwned.includes(id)) return;
+          if (wallet.notes < t.price) { showToast(`${t.name} costs ${t.price} notes`); return; }
+          wallet.notes -= t.price;
+          wallet.themesOwned.push(id);
+          saveWallet();
+          showToast(`Bought ${t.name} background`);
+        } else if (act === 'equip') {
+          if (!wallet.themesOwned.includes(id)) return;
+          wallet.theme = id;
+          saveWallet();
+          applyTheme(id);
+          showToast(`${t.name} background equipped`);
+        }
+      }
+      renderShop();
+    });
+
+    document.getElementById('shop-btn').addEventListener('click', openShop);
+    document.getElementById('notes-pill').addEventListener('click', openShop);
+    document.getElementById('shop-close').addEventListener('click', closeShop);
+    document.getElementById('shop-modal').addEventListener('click', (e) => { if (e.target.id === 'shop-modal') closeShop(); });
+    document.getElementById('hint-btn').addEventListener('click', () => { synth.init(); useHint(); });
+
+    document.getElementById('reset-progress-btn').addEventListener('click', () => {
+      if (!confirm('Reset everything? Completed levels, notes and synths will be cleared. This cannot be undone.')) return;
+      progress = {};
+      try { localStorage.removeItem(PROGRESS_KEY); localStorage.removeItem(WALLET_KEY); } catch { /* storage blocked */ }
+      wallet = { notes: START_NOTES, owned: ['chime'], active: 'chime', themesOwned: ['nocturne'], theme: 'nocturne' };
+      synth.voice = 'chime';
+      applyTheme('nocturne');
+      saveWallet();
+      closeShop();
+      loadLevel(0);
+      emitFromAllEmitters();
+      buildLevelSelect();
+      renderWallet();
+      showToast('Progress reset');
+    });
+
+    // =========================================================================
+    // 7d. SHORTS MODE, HIDE UI, WATERMARK, PACK GENERATOR
+    // =========================================================================
+    // Paste store links here once the listings are live. Empty links are not shown.
+    const STORE_LINKS = { microsoft: '', apple: '' };
+    function updateWatermark() {
+      const lvl = LEVELS[currentLevelIdx];
+      const links = [];
+      if (STORE_LINKS.microsoft) links.push(`<a class="pointer-events-auto underline" href="${STORE_LINKS.microsoft}" target="_blank" rel="noopener">Microsoft Store</a>`);
+      if (STORE_LINKS.apple) links.push(`<a class="pointer-events-auto underline" href="${STORE_LINKS.apple}" target="_blank" rel="noopener">App Store</a>`);
+      let sub = '';
+      if (lvl && lvl.chapter) {
+        const pos = String(chapterLevels(lvl.chapter).indexOf(lvl) + 1).padStart(2, '0');
+        const ch = String(lvl.chapter).padStart(2, '0');
+        sub = `LEVEL ${pos} / ${CHAPTER_SIZE} · NOCTURNE-${ch}`;
+      }
+      document.getElementById('watermark').innerHTML =
+        '<div class="wm-title">NOCTURNE GRID</div>' +
+        (sub ? `<div class="wm-sub">${sub}</div>` : '') +
+        (links.length ? `<div class="wm-sub">${links.join(' · ')}</div>` : '');
+    }
+
+    function toggleShorts(on) {
+      document.body.classList.toggle('shorts-mode', on);
+      document.getElementById('shorts-btn').classList.toggle('active', on);
+      resizeCanvas();
+    }
+
+    function toggleHideUi(on) {
+      document.body.classList.toggle('ui-hidden', on);
+      document.getElementById('hide-ui-btn').classList.toggle('active', on);
+      resizeCanvas();
+    }
+
+    document.getElementById('shorts-btn').addEventListener('click', () => toggleShorts(!document.body.classList.contains('shorts-mode')));
+    document.getElementById('hide-ui-btn').addEventListener('click', () => toggleHideUi(!document.body.classList.contains('ui-hidden')));
+    document.getElementById('shorts-exit').addEventListener('click', () => toggleShorts(false));
+    document.getElementById('show-ui-btn').addEventListener('click', () => toggleHideUi(!document.body.classList.contains('ui-hidden')));
+
+    // Seeded random numbers: the same pack number always makes the same 10 puzzles
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // Beam tracer using the game's rules. Returns every cell the beam enters, with its step count.
+    function traceVisits(emitter, tiles) {
+      const visits = [];
+      const stack = [{ x: emitter.x, y: emitter.y, d: emitter.dir, life: 0, step: 0 }];
+      while (stack.length) {
+        const p = stack.pop();
+        while (true) {
+          p.x += DIRS[p.d].dx;
+          p.y += DIRS[p.d].dy;
+          p.life++;
+          p.step++;
+          if (p.life > 24 || p.x < 0 || p.x >= GRID_SIZE || p.y < 0 || p.y >= GRID_SIZE) break;
+          const t = tiles.get(`${p.x},${p.y}`);
+          if (t && t.type === 'wall') break; // walls stop the beam before it lights anything
+          visits.push({ x: p.x, y: p.y, step: p.step });
+          if (!t) continue;
+          if (t.type === 'mirror_slash' || t.type === 'mirror_backslash') {
+            p.d = reflectDirection(p.d, t.type);
+          } else if (t.type === 'splitter') {
+            stack.push({ x: p.x, y: p.y, d: (p.d + 1) % 4, life: p.life, step: p.step });
+            stack.push({ x: p.x, y: p.y, d: (p.d + 3) % 4, life: p.life, step: p.step });
+            break;
+          }
+        }
+      }
+      return visits;
+    }
+
+    // Same rule as checkLevelSolved: each receiver stays lit for 5 steps after a hit, and emitters fire every 4 steps
+    function receiversLitTogether(hitsByReceiver) {
+      const ids = Object.keys(hitsByReceiver);
+      for (let T = 20; T < 60; T++) {
+        const allLit = ids.every(id => hitsByReceiver[id].some(s => {
+          for (let k = 0; k < 20; k++) {
+            const h = 4 * k + s;
+            if (h <= T && T < h + 5) return true;
+          }
+          return false;
+        }));
+        if (allLit) return true;
+      }
+      return false;
+    }
+
+    // Builds one puzzle by starting from a random answer, so it is solvable by construction
+    function generatePuzzle(rng, i) {
+      const types = ['mirror_slash', 'mirror_backslash', 'splitter'];
+      const tileCount = 1 + Math.floor(i / 3);     // puzzles 1-10: 1,1,1,2,2,2,3,3,3,4 answer tiles
+      const receiverCount = 2 + Math.floor(i / 4); // 2,2,2,2,3,3,3,3,4,4 receivers
+      for (let attempt = 0; attempt < 5000; attempt++) {
+        const side = Math.floor(rng() * 4);
+        const pos = Math.floor(rng() * GRID_SIZE);
+        const edge = [
+          { x: pos, y: 0, dir: 2 },
+          { x: GRID_SIZE - 1, y: pos, dir: 3 },
+          { x: pos, y: GRID_SIZE - 1, dir: 0 },
+          { x: 0, y: pos, dir: 1 }
+        ][side];
+
+        const tiles = new Map();
+        const solution = [];
+        let ok = true;
+        for (let n = 0; n < tileCount; n++) {
+          const cx = Math.floor(rng() * GRID_SIZE);
+          const cy = Math.floor(rng() * GRID_SIZE);
+          const key = `${cx},${cy}`;
+          if (tiles.has(key) || (cx === edge.x && cy === edge.y)) { ok = false; break; }
+          const type = types[Math.floor(rng() * types.length)];
+          tiles.set(key, { type });
+          solution.push({ x: cx, y: cy, type });
+        }
+        if (!ok) continue;
+
+        // Receivers go on empty cells the beam actually crosses
+        const cellSteps = new Map();
+        for (const v of traceVisits(edge, tiles)) {
+          const key = `${v.x},${v.y}`;
+          if (tiles.has(key)) continue;
+          if (!cellSteps.has(key)) cellSteps.set(key, []);
+          cellSteps.get(key).push(v.step);
+        }
+        // Receivers must not sit on the beam's path from the emitter with no tiles placed,
+        // or the level would solve itself as soon as it loads
+        const emptyPath = new Set(traceVisits(edge, new Map()).map(v => `${v.x},${v.y}`));
+        const candidates = [...cellSteps.keys()].filter(key => !emptyPath.has(key));
+        if (candidates.length < receiverCount) continue;
+
+        const picked = [];
+        while (picked.length < receiverCount) {
+          picked.push(candidates.splice(Math.floor(rng() * candidates.length), 1)[0]);
+        }
+
+        const hitsByReceiver = {};
+        picked.forEach((key, r) => { hitsByReceiver['r' + r] = cellSteps.get(key); });
+        if (!receiversLitTogether(hitsByReceiver)) continue;
+
+        return {
+          emitter: edge,
+          receivers: picked.map((key, r) => {
+            const [x, y] = key.split(',').map(Number);
+            return { x, y, note: (r * 3 + i) % 10 };
+          }),
+          solution
+        };
+      }
+      return null;
+    }
+
+    function generatePack(seed) {
+      const rng = mulberry32(seed);
+      const pack = [];
+      for (let i = 0; i < 10; i++) {
+        const puzzle = generatePuzzle(rng, i);
+        if (!puzzle) return null;
+        const fixed = [{ x: puzzle.emitter.x, y: puzzle.emitter.y, type: 'emitter', dir: puzzle.emitter.dir, color: 'cyan' }];
+        puzzle.receivers.forEach(r => fixed.push({ x: r.x, y: r.y, type: 'receiver', note: r.note }));
+        pack.push({
+          name: `Pack #${seed} · ${i + 1}`,
+          isSandbox: false,
+          pack: true,
+          par: puzzle.solution.length,
+          hint: `Pack #${seed}, puzzle ${i + 1} of 10. Par ${puzzle.solution.length}.`,
+          fixed,
+          starter: [],
+          solution: puzzle.solution // the generator's own answer, used to test the pack
+        });
+      }
+      return pack;
+    }
+
+    // Chapters 2+ use fixed seeds, so every player gets the same 10 puzzles per chapter.
+    const CHAPTER_SEEDS = [101, 202, 303, 404, 505];
+
+    function buildChapters() {
+      // Chapter 1 is hand-made: the first CHAPTER_SIZE entries before Sandbox
+      const sandboxIdx = LEVELS.findIndex(l => l.isSandbox);
+      let chapterOneCount = 0;
+      for (let i = 0; i < sandboxIdx && chapterOneCount < CHAPTER_SIZE; i++) {
+        if (LEVELS[i].tutorial) continue; // tutorials sit outside the chapter gates
+        LEVELS[i].chapter = 1;
+        chapterOneCount++;
+      }
+
+      const generated = [];
+      CHAPTER_SEEDS.forEach((seed, c) => {
+        const chapter = c + 2;
+        const pack = generatePack(seed);
+        if (!pack) return;
+        pack.forEach((lvl, i) => {
+          lvl.name = `Chapter ${chapter} · Level ${i + 1}`;
+          lvl.chapter = chapter;
+          lvl.hint = `Chapter ${chapter}, level ${i + 1} of ${CHAPTER_SIZE}. Par ${lvl.par}.`;
+          delete lvl.pack;
+        });
+        generated.push(...pack);
+      });
+      LEVELS.splice(sandboxIdx, 0, ...generated);
+    }
+    buildChapters();
+
+    // =========================================================================
+    // 7e. AI SOLVER: resets the puzzle, counts down 5 seconds, then places the answer one tile at a time
+    // =========================================================================
+    // Answers for the hand-made levels (found with an offline search). Pack levels carry their own answer.
+    const KNOWN_SOLUTIONS = {
+      'Tutorial · First Mirror': [{ x: 6, y: 5, type: 'mirror_slash' }],
+      'Level 1 · First Echo': [{ x: 6, y: 5, type: 'splitter' }],
+      'Level 2 · Split Harmony': [
+        { x: 5, y: 0, type: 'mirror_slash' },
+        { x: 8, y: 0, type: 'mirror_backslash' },
+        { x: 5, y: 4, type: 'splitter' }
+      ],
+      'Level 3 · Dual Pulse': [
+        { x: 0, y: 1, type: 'mirror_slash' },
+        { x: 0, y: 7, type: 'splitter' },
+        { x: 0, y: 8, type: 'mirror_backslash' }
+      ],
+      'Level 4 · Cascade': [
+        { x: 4, y: 1, type: 'splitter' },
+        { x: 8, y: 1, type: 'mirror_backslash' },
+        { x: 8, y: 9, type: 'mirror_slash' },
+        { x: 1, y: 1, type: 'mirror_slash' }
+      ],
+      'Level 5 · Prism Row': [{ x: 9, y: 5, type: 'splitter' }],
+      'Level 6 · Twin Lanes': [
+        { x: 4, y: 1, type: 'splitter' },
+        { x: 4, y: 8, type: 'splitter' }
+      ],
+      'Level 7 · Hall of Mirrors': [
+        { x: 0, y: 0, type: 'mirror_slash' },
+        { x: 4, y: 0, type: 'splitter' },
+        { x: 0, y: 4, type: 'mirror_backslash' }
+      ],
+      'Level 8 · Forked Path': [
+        { x: 5, y: 2, type: 'splitter' },
+        { x: 8, y: 2, type: 'mirror_backslash' }
+      ],
+      'Level 8 · Stone Garden': [
+        { x: 2, y: 4, type: 'mirror_slash' },
+        { x: 2, y: 9, type: 'mirror_slash' }
+      ],
+      'Level 9 · Long Shadow': [
+        { x: 0, y: 1, type: 'mirror_slash' },
+        { x: 0, y: 3, type: 'mirror_backslash' }
+      ],
+      'Level 10 · Crossed Wires': [
+        { x: 1, y: 6, type: 'mirror_backslash' },
+        { x: 5, y: 6, type: 'mirror_backslash' }
+      ],
+      'Level 13 · Tight Budget': [
+        { x: 6, y: 9, type: 'mirror_slash' },
+        { x: 6, y: 8, type: 'splitter' },
+        { x: 9, y: 8, type: 'mirror_slash' }
+      ],
+      'Level 14 · Last Light': [
+        { x: 4, y: 2, type: 'mirror_slash' },
+        { x: 4, y: 5, type: 'mirror_slash' }
+      ],
+      'Tutorial · Splitters': [
+        { x: 5, y: 6, type: 'splitter' }
+      ],
+      'Level 11 · Metronome': [
+        { x: 4, y: 3, type: 'mirror_slash' },
+        { x: 4, y: 7, type: 'mirror_backslash' }
+      ],
+      'Level 12 · Echo Chamber': [
+        { x: 0, y: 4, type: 'mirror_slash' },
+        { x: 5, y: 4, type: 'mirror_slash' }
+      ],
+      'Level 9 · Long Way Round': [
+        { x: 1, y: 8, type: 'mirror_backslash' },
+        { x: 9, y: 8, type: 'mirror_slash' }
+      ]
+    };
+
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+    let solverRunning = false;
+
+    // Finds tiles that solve the board: uses a stored answer when there is one, otherwise searches
+    // up to 3 tiles on cells the beam actually reaches, within a time budget.
+    function findSolution(levelIdx, maxDepth = 3, budgetMs = 4000) {
+      const lvl = LEVELS[levelIdx];
+      const known = lvl.solution || KNOWN_SOLUTIONS[lvl.name];
+      if (known) return known;
+
+      const emitters = [];
+      const receiverKeys = new Set();
+      const emitterKeys = new Set();
+      const tiles = new Map();
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const t = grid[y][x];
+          if (!t) continue;
+          const key = `${x},${y}`;
+          if (t.type === 'emitter') { emitters.push({ x, y, dir: t.dir }); emitterKeys.add(key); }
+          else if (t.type === 'receiver') receiverKeys.add(key);
+          else tiles.set(key, { type: t.type });
+        }
+      }
+      if (!emitters.length || !receiverKeys.size) return null;
+
+      const types = ['mirror_slash', 'mirror_backslash', 'splitter'];
+      const start = performance.now();
+
+      function solved(tileMap) {
+        const hitsByReceiver = {};
+        receiverKeys.forEach(key => { hitsByReceiver[key] = []; });
+        for (const e of emitters) {
+          for (const v of traceVisits(e, tileMap)) {
+            const key = `${v.x},${v.y}`;
+            if (key in hitsByReceiver) hitsByReceiver[key].push(v.step);
+          }
+        }
+        if (Object.values(hitsByReceiver).some(list => list.length === 0)) return false;
+        return receiversLitTogether(hitsByReceiver);
+      }
+
+      const path = [];
+      function dfs(depth) {
+        if (performance.now() - start > budgetMs) return false;
+        if (solved(tiles)) return true;
+        if (depth === 0) return false;
+        const candidates = new Set();
+        for (const e of emitters) {
+          for (const v of traceVisits(e, tiles)) {
+            const key = `${v.x},${v.y}`;
+            if (!tiles.has(key) && !receiverKeys.has(key) && !emitterKeys.has(key)) candidates.add(key);
+          }
+        }
+        for (const key of candidates) {
+          const [x, y] = key.split(',').map(Number);
+          for (const type of types) {
+            tiles.set(key, { type });
+            path.push({ x, y, type });
+            if (dfs(depth - 1)) return true;
+            tiles.delete(key);
+            path.pop();
+          }
+        }
+        return false;
+      }
+
+      for (let depth = 1; depth <= maxDepth; depth++) {
+        path.length = 0;
+        if (dfs(depth)) return [...path];
+      }
+      return null;
+    }
+
+    async function runSolver() {
+      if (solverRunning) return;
+      if (LEVELS[currentLevelIdx].isSandbox) {
+        showToast('AI solver works on puzzle levels, not Sandbox');
+        return;
+      }
+      solverRunning = true;
+      synth.init();
+      const idx = currentLevelIdx;
+      loadLevel(idx); // clean board so the recording starts from the puzzle
+      attemptAssisted = true; // AI-solved clears earn no notes
+      emitFromAllEmitters();
+      const answer = findSolution(idx, 5, 6000);
+      if (!answer) {
+        showToast('AI solver: no answer found for this level');
+        solverRunning = false;
+        return;
+      }
+      for (let s = 5; s >= 1; s--) {
+        if (idx !== currentLevelIdx) { solverRunning = false; return; }
+        showToast(`AI solver starts in ${s}…`);
+        await sleep(1000);
+      }
+      for (const t of answer) {
+        if (idx !== currentLevelIdx) break; // the player switched level mid-run
+        selectTool(t.type);
+        applyTool(t.x, t.y, false);
+        await sleep(700);
+      }
+      solverRunning = false;
+    }
+
+    document.getElementById('solver-btn').addEventListener('click', runSolver);
+
+    // =========================================================================
+    // 7b. UNDO, MOVE COUNTER & KEYBOARD SHORTCUTS
+    // =========================================================================
+    function snapshotPlaced() {
+      const placed = [];
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const t = grid[y][x];
+          if (t && !t.fixed) placed.push([x, y, t.type, t.dir ?? 1, t.color ?? 'cyan', !!t.starter]);
+        }
+      }
+      return JSON.stringify(placed);
+    }
+
+    function restorePlaced(snap) {
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          if (grid[y][x] && !grid[y][x].fixed) grid[y][x] = null;
+        }
+      }
+      for (const [x, y, type, dir, color, starter] of JSON.parse(snap)) {
+        grid[y][x] = { type, dir, color, fixed: false, starter, litTime: 0, hitCount: 0 };
+      }
+      if (solvedState) {
+        solvedState = false;
+        document.getElementById('solved-banner').classList.add('hidden');
+      }
+    }
+
+    function updateSubtitle() {
+      document.getElementById('level-subtitle').textContent =
+        `${LEVELS[currentLevelIdx].name} · ${moves} tile${moves === 1 ? '' : 's'}`;
+      updateWatermark();
+    }
+
+    // Tiles the player placed (level starter tiles are free)
+    function placedCount() {
+      let n = 0;
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const t = grid[y][x];
+          if (t && !t.fixed && !t.starter) n++;
+        }
+      }
+      return n;
+    }
+
+    function undo() {
+      if (undoStack.length === 0) {
+        showToast('Nothing to undo');
+        return;
+      }
+      restorePlaced(undoStack.pop());
+      moves = placedCount();
+      updateSubtitle();
+    }
+
+    document.getElementById('undo-btn').addEventListener('click', () => {
+      synth.init();
+      undo();
+    });
+
+    // Keyboard: 1-4 tools · E erase · Space play/pause · Z undo · R clear · N next level · M mute · Ctrl/Cmd+Z undo
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+      if (!document.getElementById('home-view').classList.contains('hidden')) return;
+      const k = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (k === 'z') { e.preventDefault(); undo(); }
+        return;
+      }
+      if (e.altKey) return;
+      const toolKeys = { '1': 'mirror_slash', '2': 'mirror_backslash', '3': 'splitter', '4': 'chime', e: 'eraser' };
+      if (toolKeys[k]) { selectTool(toolKeys[k]); return; }
+      if (k === ' ') { e.preventDefault(); playBtn.click(); }
+      else if (k === 'z') undo();
+      else if (k === 'r') document.getElementById('clear-btn').click();
+      else if (k === 'n') document.getElementById('next-level-btn').click();
+      else if (k === 'm') muteBtn.click();
+      else if (k === 'd') loadDailyPuzzle();
+      else if (k === 'v') toggleShorts(!document.body.classList.contains('shorts-mode'));
+      else if (k === 'h') toggleHideUi(!document.body.classList.contains('ui-hidden'));
+      else if (k === 'a') runSolver();
+      else if (k === 'g') { synth.init(); useHint(); }
+      else if (k === 'b') openShop();
+    });
+
+    // =========================================================================
+    // 8. BOOTSTRAP
+    // =========================================================================
+    // =========================================================================
+    // 7d. HOME SCREEN AND SETTINGS POPOVER
+    // =========================================================================
+    const LAST_LEVEL_KEY = 'nocturne-grid-last';
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function rememberLevel(idx) {
+      const lvl = LEVELS[idx];
+      if (!lvl || lvl.isSandbox || lvl.shared) return;
+      try { localStorage.setItem(LAST_LEVEL_KEY, lvl.name); } catch { /* storage blocked: Continue falls back to the start */ }
+    }
+
+    function lastLevelIndex() {
+      let name = null;
+      try { name = localStorage.getItem(LAST_LEVEL_KEY); } catch { name = null; }
+      const idx = name ? LEVELS.findIndex(l => l.name === name) : -1;
+      return idx >= 0 && isUnlocked(idx) ? idx : 0;
+    }
+
+    // Same choice as loadDailyPuzzle, so the card and the button agree
+    function dailyIndex() {
+      const playable = LEVELS.map((_, i) => i).filter(i => i !== 0 && !LEVELS[i].isSandbox && !LEVELS[i].shared && !LEVELS[i].tutorial && isUnlocked(i));
+      const now = new Date();
+      const dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
+      return playable[dayOfYear % playable.length];
+    }
+
+    function levelTileHtml(i) {
+      const lvl = LEVELS[i];
+      const locked = !isUnlocked(i);
+      const stars = progress[lvl.name]?.stars || 0;
+      const parts = lvl.name.split(' · ');
+      const head = parts.length > 1 ? parts[0] : '';
+      const title = parts.length > 1 ? parts.slice(1).join(' · ') : lvl.name;
+      const starText = stars ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '\u00a0';
+      const tone = locked ? 'border-slate-800 bg-slate-900/30 text-slate-600' : 'border-slate-700/60 bg-slate-900/60 hover:bg-slate-800/70 text-slate-200';
+      return `<button type="button" data-idx="${i}" title="${escapeHtml(lvl.name)}" class="flex flex-col items-start gap-0.5 min-h-[64px] px-3 py-2 rounded-xl border ${tone} text-left transition active:scale-95">` +
+        `<span class="text-[10px] text-slate-400">${locked ? '🔒 ' : ''}${escapeHtml(head)}</span>` +
+        `<span class="text-xs font-medium w-full truncate">${escapeHtml(title)}</span>` +
+        `<span class="text-[11px] text-amber-200">${starText}</span></button>`;
+    }
+
+    function renderHome() {
+      document.getElementById('home-notes').textContent = `${wallet.notes} notes`;
+
+      const li = lastLevelIndex();
+      const dIdx = dailyIndex();
+      const dLvl = LEVELS[dIdx];
+      const dDone = !!progress[dLvl.name];
+      document.getElementById('home-top').innerHTML =
+        `<div class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-4 flex flex-col gap-3">` +
+          `<p class="text-[10px] uppercase tracking-wider text-slate-400">Continue</p>` +
+          `<p class="text-sm font-medium text-slate-100">${escapeHtml(LEVELS[li].name)}</p>` +
+          `<button type="button" data-play="${li}" class="self-start px-4 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-sm font-medium transition active:scale-95">Play</button>` +
+        `</div>` +
+        `<div class="rounded-2xl border border-amber-400/30 bg-amber-500/5 p-4 flex flex-col gap-3">` +
+          `<p class="text-[10px] uppercase tracking-wider text-amber-200/80">Today's puzzle</p>` +
+          `<p class="text-sm font-medium text-slate-100">${escapeHtml(dLvl.name)}${dDone ? ' · solved' : ''}</p>` +
+          `<button type="button" id="home-daily-play" class="self-start px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-sm font-medium transition active:scale-95">Play today's puzzle</button>` +
+        `</div>`;
+
+      // Chapters: Chapter 1 also lists the tutorials that sit before it
+      const maxChapter = Math.max(1, ...LEVELS.map(l => l.chapter || 0));
+      let chapters = '';
+      for (let c = 1; c <= maxChapter; c++) {
+        const idxs = LEVELS.map((_, i) => i).filter(i => LEVELS[i].chapter === c || (c === 1 && LEVELS[i].tutorial));
+        if (idxs.length === 0) continue;
+        const solved = idxs.filter(i => progress[LEVELS[i].name]).length;
+        const locked = !isUnlocked(idxs[0]);
+        const pct = Math.round(100 * solved / idxs.length);
+        chapters += `<section>` +
+          `<div class="flex items-baseline justify-between gap-3 mb-2 flex-wrap">` +
+            `<h3 class="text-sm font-semibold text-slate-100">Chapter ${c}</h3>` +
+            `<span class="text-xs text-slate-400">${solved} / ${idxs.length} solved${locked ? ` · finish Chapter ${c - 1} to unlock` : ''}</span>` +
+          `</div>` +
+          `<div class="h-1.5 rounded-full bg-slate-800 mb-3 overflow-hidden"><div class="h-full bg-sky-400/70" style="width:${pct}%"></div></div>` +
+          `<div class="grid grid-cols-2 sm:grid-cols-5 gap-2">${idxs.map(levelTileHtml).join('')}</div>` +
+        `</section>`;
+      }
+      document.getElementById('home-chapters').innerHTML = chapters;
+
+      const bonusIdx = LEVELS.map((_, i) => i).filter(i => LEVELS[i].bonus && !LEVELS[i].chapter);
+      const sharedIdx = LEVELS.map((_, i) => i).filter(i => LEVELS[i].shared);
+      let extras = '';
+      if (bonusIdx.length) {
+        extras += `<section><h3 class="text-sm font-semibold text-slate-100 mb-2">Bonus levels</h3>` +
+          `<div class="grid grid-cols-2 sm:grid-cols-5 gap-2">${bonusIdx.map(levelTileHtml).join('')}</div></section>`;
+      }
+      if (sharedIdx.length) {
+        extras += `<section><h3 class="text-sm font-semibold text-slate-100 mb-2">Shared levels</h3>` +
+          `<div class="grid grid-cols-2 sm:grid-cols-5 gap-2">${sharedIdx.map(levelTileHtml).join('')}</div></section>`;
+      }
+      extras += `<section class="rounded-2xl border border-slate-700/60 bg-slate-900/60 p-4 flex items-center justify-between gap-3 flex-wrap">` +
+        `<div><h3 class="text-sm font-semibold text-slate-100">Build your own</h3><p class="text-xs text-slate-400">Open the Sandbox, place tiles, then Save as level to make a shareable link.</p></div>` +
+        `<button type="button" data-sandbox="1" class="px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-sm font-medium transition active:scale-95">Open Sandbox</button></section>`;
+      document.getElementById('home-extras').innerHTML = extras;
+      renderBadges();
+    }
+
+    function showHome() {
+      renderHome();
+      document.getElementById('home-view').classList.remove('hidden');
+      closeSettings();
+    }
+
+    function hideHome() {
+      document.getElementById('home-view').classList.add('hidden');
+    }
+
+    function playFromHome(idx) {
+      synth.init();
+      if (loadLevel(idx) !== false) hideHome(); // a locked level stays on the Levels screen and shows why
+    }
+
+    document.getElementById('home-view').addEventListener('click', (e) => {
+      const tile = e.target.closest('[data-idx]');
+      if (tile) return playFromHome(Number(tile.dataset.idx));
+      const play = e.target.closest('[data-play]');
+      if (play) return playFromHome(Number(play.dataset.play));
+      if (e.target.closest('#home-daily-play')) { synth.init(); loadDailyPuzzle(); hideHome(); return; }
+      if (e.target.closest('[data-sandbox]')) { playFromHome(LEVELS.findIndex(l => l.isSandbox)); return; }
+      if (e.target.closest('#home-close-btn')) hideHome();
+    });
+
+    document.getElementById('menu-btn').addEventListener('click', showHome);
+    document.getElementById('home-notes-btn').addEventListener('click', () => document.getElementById('shop-btn').click());
+
+    // Settings popover: opened from either header's gear; closes on outside click or Escape
+    function openSettings(open) {
+      document.getElementById('settings-panel').classList.toggle('hidden', !open);
+    }
+    function closeSettings() { openSettings(false); }
+    function toggleSettings(e) {
+      e.stopPropagation();
+      openSettings(document.getElementById('settings-panel').classList.contains('hidden'));
+    }
+    document.getElementById('settings-btn').addEventListener('click', toggleSettings);
+    document.getElementById('home-settings-btn').addEventListener('click', toggleSettings);
+    document.addEventListener('click', (e) => {
+      const panel = document.getElementById('settings-panel');
+      if (!panel.classList.contains('hidden') && !panel.contains(e.target)) closeSettings();
+    });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSettings(); });
+
+    window.addEventListener('load', () => {
+      resizeCanvas();
+      buildLevelSelect();
+      updateWatermark();
+      renderWallet();
+      renderBadges();
+      setShapes(shapesOn);
+      const fromLink = loadSharedLevelFromHash() || loadFromHash();
+      if (grid.length === 0) loadLevel(0); // no level loaded from a shared link
+      if (fromLink) hideHome(); else showHome();
+      emitFromAllEmitters();
+      lastTime = performance.now();
+      requestAnimationFrame(gameLoop);
+    });
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  </script>
+</body>
+</html>
